@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Секрет — чат-помощник</title>
+<style>
+:root{--bg:#07080f;--card:#121425cc;--fg:#e9ebff;--mut:#8b90b8;--line:#2a2e52;--acc:#7c6cff;--acc2:#21d4c2}
+*{box-sizing:border-box}
+body{margin:0;height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,sans-serif}
+#net{position:fixed;inset:0;width:100%;height:100%;z-index:-1}
+header{display:flex;gap:8px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line);backdrop-filter:blur(8px)}
+header div{flex:1;min-width:0}
+header button{font-size:13px;padding:6px 9px}
+header b{font-size:19px;background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent}
+header small{display:block;color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:999px;padding:7px 13px;cursor:pointer}
+button:hover{border-color:var(--acc)}
+#log{flex:1;overflow:auto;padding:16px 14px}
+.wrap{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+.m{align-self:flex-start;max-width:92%;padding:11px 15px;border-radius:4px 18px 18px 18px;background:var(--card);border:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere;animation:in .25s}
+.m.me{align-self:flex-end;border:0;border-radius:18px 4px 18px 18px;background:linear-gradient(135deg,var(--acc),#4b3fd1)}
+@keyframes in{from{opacity:0;transform:translateY(8px)}}
+.m a{color:var(--acc2)}
+.m small{display:block;color:var(--mut);margin-top:6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+form{display:flex;gap:8px;padding:10px 14px calc(12px + env(safe-area-inset-bottom));max-width:788px;width:100%;margin:0 auto}
+input,textarea{font:inherit;width:100%;border:1px solid var(--line);border-radius:22px;padding:11px 16px;background:var(--card);color:var(--fg);outline:none}
+textarea{border-radius:12px}
+input:focus{border-color:var(--acc)}
+#send{background:linear-gradient(135deg,var(--acc),var(--acc2));border:0;min-width:48px}
+dialog{width:min(560px,94vw);border:1px solid var(--line);border-radius:18px;background:#0e1020;color:var(--fg)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+</style>
+</head>
+<body>
+<canvas id="net"></canvas>
+<header><div><b>Секрет</b><small id="brainInfo">нейросеть запускается…</small></div><button id="brainBtn">Включить мозг</button><button id="kbBtn">База</button><button id="clr">Новый чат</button></header>
+<div id="log"><div class="wrap" id="wrap"></div></div>
+<form id="f"><input id="q" placeholder="Спроси что-нибудь" autocomplete="off" aria-label="Сообщение"><button id="send">→</button></form>
+
+<dialog id="kbDlg">
+  <b>База знаний</b> <span id="kbN"></span>
+  <label>Выученное (JSON: вопрос → ответ)</label>
+  <textarea id="kbText" rows="12"></textarea>
+  <div class="row"><button id="kbSave">Сохранить</button><button id="kbExp">Скачать</button><button data-close>Закрыть</button></div>
+</dialog>
+
+<script>
+"use strict";
+const BASE = [
+ ["привет|здравствуй|добрый день|хай|салам","Привет. Спрашивай."],
+ ["как дела|как ты","Работаю. У тебя что?"],
+ ["кто ты|как тебя зовут|твое имя","Я Секрет — чат-помощник с базой знаний и поиском в интернете."],
+ ["что ты умеешь|помощь|help","Отвечаю из базы, ищу по программированию на Stack Overflow («код: …») и GitHub («github …»), ищу в Википедии, считаю (2*(3+4)), говорю время, погоду («погода в Казани») и курс валют («курс доллара»).\nУчусь: «запомни: вопрос = ответ», «запомни это», «изучи: тема». Забыть: «забудь: вопрос».\nПишу себе новые команды: «навык: имя = что делает», вызов «/имя текст» (нужен включённый мозг)."],
+ ["спасибо|благодарю","Пожалуйста."],
+ ["пока|до свидания","Давай."],
+ ["что такое интернет","Всемирная сеть соединённых компьютеров, которые обмениваются данными по общим протоколам."],
+ ["что такое искусственный интеллект|что такое ии","Программы, решающие задачи, для которых обычно нужен человеческий интеллект: понимать текст, распознавать образы, принимать решения."],
+ ["что такое нейросеть","Математическая модель из слоёв связанных «нейронов», которая учится на примерах."],
+ ["что такое chatgpt|что такое чат gpt","Чат-бот компании OpenAI на основе большой языковой модели."],
+ ["что такое программирование","Написание инструкций, которые выполняет компьютер."],
+ ["что такое python|что такое питон","Популярный язык программирования с простым синтаксисом: боты, сайты, анализ данных, ИИ."],
+ ["что такое javascript","Язык программирования, на котором работают интерактивные страницы в браузере."],
+ ["что такое html","Язык разметки, задающий структуру веб-страницы."],
+ ["что такое css","Язык стилей: цвета, шрифты и расположение элементов на странице."],
+ ["что такое сайт","Набор связанных веб-страниц, доступных по адресу в интернете."],
+ ["что такое сервер","Компьютер или программа, отвечающая на запросы других программ."],
+ ["что такое api","Набор правил, по которым одна программа обращается к другой."],
+ ["что такое фриланс","Работа на заказ без постоянного работодателя."],
+ ["что такое kwork|что такое кворк","Биржа фриланса, где услуги продаются фиксированными пакетами — кворками."],
+ ["как найти заказы на фрилансе|как получить первый заказ","Узкая услуга с понятным результатом, 3–5 примеров работ, быстрые ответы и невысокая цена на первые заказы."],
+ ["как выучить программирование","Выбери один язык, каждый день пиши код и делай маленькие законченные проекты."],
+ ["как придумать надежный пароль","От 14 символов, уникальный для каждого сайта; храни в менеджере паролей и включи двухфакторную защиту."],
+ ["что такое нейрон|как устроен нейрон","Нервная клетка. Дендриты принимают сигналы, тело клетки их суммирует, по аксону импульс уходит дальше, к другим нейронам."],
+ ["что такое синапс","Место контакта нейронов. Через него сигнал передаётся дальше, и сила этого контакта может меняться."],
+ ["что такое синаптическая пластичность|что такое нейропластичность","Способность связей между нейронами усиливаться и слабеть. Это основа обучения и памяти."],
+ ["как мозг учится|как обучается мозг","Связи, которые часто работают вместе, укрепляются (правило Хебба), ненужные слабеют и исчезают. Причём разные синапсы могут учиться по разным правилам."],
+ ["как ты думаешь|как ты учишься|как устроен твой мозг","У меня маленькая нейросеть: куски слов на входе, слой из 32 нейронов и выход по темам базы. Она подстраивает веса связей на примерах. Это грубое подобие синапсов, а не настоящее мышление."],
+ ["столица россии","Москва."],
+ ["сколько планет в солнечной системе","Восемь."],
+ ["скорость света","299 792 458 м/с в вакууме."],
+ ["сколько дней в году","365, в високосном 366."],
+ ["почему небо голубое","Воздух сильнее рассеивает коротковолновый синий свет, чем красный."],
+ ["сколько воды кипит|температура кипения воды","100 °C при нормальном атмосферном давлении."]
+];
+
+const store = {
+  get(k,d){try{return JSON.parse(localStorage.getItem(k)) ?? d}catch{return d}},
+  set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}
+};
+let learned = Object.assign(Object.create(null), store.get("kb",{}));
+let history = store.get("hist",[]);
+try{localStorage.removeItem("cfg")}catch{}
+
+const STOP = new Set("а и в на о об по у ли же бы мне ты расскажи скажи пожалуйста это такой такая".split(" "));
+const norm = s => s.toLowerCase().replace(/ё/g,"е").replace(/[^a-zа-я0-9\s]/g," ").replace(/\s+/g," ").trim();
+const toks = s => new Set(norm(s).split(" ").filter(w=>w && !STOP.has(w)).map(w=>w.slice(0,5)));
+function score(a,b){
+  const x=toks(a), y=toks(b);
+  if(!x.size||!y.size) return 0;
+  let n=0; for(const t of x) if(y.has(t)) n++;
+  return 2*n/(x.size+y.size);
+}
+function findKB(q){
+  let best=null, top=0.79;
+  for(const [k,v] of Object.entries(learned)){
+    const s=score(q,k); if(s>top){top=s;best={a:v,src:"из выученного"}}
+  }
+  for(const [k,v] of BASE) for(const alt of k.split("|")){
+    const s=score(q,alt); if(s>top){top=s;best={a:v,src:"из базы"}}
+  }
+  return best;
+}
+
+function calc(src){
+  const s=src.replace(/сколько будет|посчитай|=|\?/gi,"").replace(/,/g,".").replace(/\s/g,"");
+  if(!/^[\d.+\-*/^()]+$/.test(s) || !/\d[+\-*/^]|\)[+\-*/^]/.test(s)) return null;
+  let i=0;
+  const expr=()=>{let v=term();while(s[i]==="+"||s[i]==="-") v = s[i++]==="+" ? v+term() : v-term();return v};
+  const term=()=>{let v=unary();while(s[i]==="*"||s[i]==="/") v = s[i++]==="*" ? v*unary() : v/unary();return v};
+  const unary=()=>{if(s[i]==="-"){i++;return -unary()}return power()};
+  const power=()=>{const v=atom();if(s[i]==="^"){i++;return v**unary()}return v};
+  const atom=()=>{
+    if(s[i]==="("){i++;const v=expr();if(s[i++]!==")") throw 0;return v}
+    const m=/^\d+(\.\d+)?/.exec(s.slice(i)); if(!m) throw 0; i+=m[0].length; return +m[0];
+  };
+  try{const v=expr(); return i===s.length && Number.isFinite(v) ? String(+v.toPrecision(12)) : "Такое не считается."}
+  catch{return "Не разобрал выражение."}
+}
+
+async function json(url,opt){
+  const r=await fetch(url,{signal:AbortSignal.timeout(20000),...opt});
+  if(!r.ok) throw new Error("HTTP "+r.status);
+  return r.json();
+}
+
+async function weather(city){
+  const variants=[city, city.replace(/(е|и)$/,""), city.replace(/и$/,"ь"), city.replace(/е$/,"а"), city.replace(/ом$/,"ий")];
+  for(const name of new Set(variants)){
+    const g=await json("https://geocoding-api.open-meteo.com/v1/search?count=1&language=ru&name="+encodeURIComponent(name));
+    const p=g.results?.[0]; if(!p) continue;
+    const w=await json(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&current=temperature_2m,apparent_temperature,wind_speed_10m&wind_speed_unit=ms`);
+    const c=w.current;
+    return {a:`${p.name}${p.country?", "+p.country:""}: ${c.temperature_2m} °C, ощущается как ${c.apparent_temperature} °C, ветер ${c.wind_speed_10m} м/с.`,src:"Open-Meteo"};
+  }
+  return {a:"Не нашёл такой город."};
+}
+
+async function rates(q){
+  const d=await json("https://www.cbr-xml-daily.ru/daily_json.js");
+  const want=[["USD",/доллар|usd/],["EUR",/евро|eur/],["CNY",/юан|cny/]].filter(([,r])=>r.test(q));
+  const list=(want.length?want.map(w=>w[0]):["USD","EUR","CNY"]).map(c=>{const v=d.Valute[c];return `${v.Nominal} ${c} = ${v.Value} ₽`});
+  return {a:list.join("\n"),src:"курс ЦБ на "+d.Date.slice(0,10)};
+}
+
+async function wiki(q){
+  const term=q.replace(/^(что такое|кто такой|кто такая|кто такие|расскажи (про|о|об)|найди)\s+/i,"").replace(/\?+$/,"").trim();
+  if(!term) return null;
+  const u="https://ru.wikipedia.org/w/api.php?origin=*&format=json&action=query&generator=search&gsrlimit=1&prop=extracts|info&inprop=url&exintro=1&explaintext=1&exsentences=4&gsrsearch="+encodeURIComponent(term);
+  const d=await json(u);
+  const p=Object.values(d.query?.pages||{})[0];
+  return p?.extract ? {a:p.extract.trim(),src:"Википедия: "+p.title,link:p.fullurl} : null;
+}
+
+const brain=(()=>{
+  const IN=256, HID=32; let w1,w2,b1,b2,data=[],answers=[];
+  const feats=s=>{const f=new Set();for(const w of norm(s).split(" ")){if(!w||STOP.has(w))continue;const t=" "+w+" ";for(let i=0;i<t.length-2;i++){let h=0;for(const c of t.slice(i,i+3))h=(h*31+c.charCodeAt(0))>>>0;f.add(h%IN)}}return [...f]};
+  const forward=x=>{
+    const h=b1.map((b,j)=>{let s=b;for(const i of x)s+=w1[j][i]/Math.sqrt(x.length);return Math.tanh(s)});
+    const o=b2.map((b,k)=>{let s=b;for(let j=0;j<HID;j++)s+=w2[k][j]*h[j];return s});
+    const max=Math.max(...o), e=o.map(v=>Math.exp(v-max)), sum=e.reduce((a,c)=>a+c,0);
+    return {h,p:e.map(v=>v/sum)};
+  };
+  function train(){
+    data=[];answers=[];
+    const add=(qs,a,src)=>{const y=answers.push({a,src,qs})-1;for(const q of qs){const x=feats(q);if(x.length)data.push({x,y})}};
+    for(const [k,v] of BASE) add(k.split("|"),v,"из базы");
+    for(const [k,v] of Object.entries(learned)) add([k],v,"из выученного");
+    const rnd=()=>Math.random()*.4-.2;
+    w1=Array.from({length:HID},()=>Float64Array.from({length:IN},rnd));
+    w2=Array.from({length:answers.length},()=>Float64Array.from({length:HID},rnd));
+    b1=new Array(HID).fill(0); b2=new Array(answers.length).fill(0);
+    const epochs=data.length>300?30:120, lr=.15; let loss=0;
+    for(let n=0;n<epochs;n++){
+      loss=0;
+      for(const {x,y} of [...data].sort(()=>Math.random()-.5)){
+        const {h,p}=forward(x); loss-=Math.log(p[y]+1e-12);
+        const dh=new Float64Array(HID);
+        for(let k=0;k<answers.length;k++){
+          const g=p[k]-(k===y?1:0);
+          for(let j=0;j<HID;j++){dh[j]+=g*w2[k][j];w2[k][j]-=lr*g*h[j]}
+          b2[k]-=lr*g;
+        }
+        for(let j=0;j<HID;j++){const g=dh[j]*(1-h[j]*h[j]);b1[j]-=lr*g;for(const i of x)w1[j][i]-=lr*g/Math.sqrt(x.length)}
+      }
+    }
+    return `нейросеть: ${HID} нейронов · ${data.length} примеров · ошибка ${(loss/data.length).toFixed(3)}`;
+  }
+  function ask(q){
+    if(/^\s*(что такое|кто так)/i.test(q)) return null;
+    const x=feats(q); if(!x.length) return null;
+    const {p}=forward(x), k=p.indexOf(Math.max(...p)), r=answers[k];
+    if(p[k]<.6 || !r.qs.some(s=>score(q,s)>=.5)) return null;
+    return {a:r.a,src:`${r.src} · нейросеть уверена на ${Math.round(p[k]*100)}%`};
+  }
+  return {train,ask};
+})();
+let trainTimer;
+function retrain(){
+  clearTimeout(trainTimer);
+  trainTimer=setTimeout(()=>{const s=brain.train();if(typeof document!=="undefined")if(!llm&&!loading)status(s)},30);
+}
+
+const isProg=s=>/python|питон|javascript|\bjs\b|java|c\+\+|c#|\bphp\b|html|css|sql|react|node|linux|git|docker|termux|api|telegram|телеграм|бот|код|функци|массив|ошибк|error|exception|скрипт|парс|сайт|программ|библиотек/.test(s);
+const plain=html=>new DOMParser().parseFromString(html,"text/html").body.textContent.trim();
+async function stack(site,term){
+  const api="https://api.stackexchange.com/2.3/";
+  const f=await json(`${api}search/advanced?site=${site}&order=desc&sort=relevance&answers=1&pagesize=1&q=${encodeURIComponent(term)}`);
+  const it=f.items?.[0]; if(!it) return null;
+  const d=await json(`${api}questions/${it.question_id}/answers?site=${site}&order=desc&sort=votes&pagesize=1&filter=withbody`);
+  if(!d.items?.[0]) return null;
+  let t=plain(d.items[0].body); if(t.length>1500) t=t.slice(0,1500)+"…";
+  return {a:plain(it.title)+"\n\n"+t,src:site==="ru.stackoverflow"?"Stack Overflow на русском, CC BY-SA":"Stack Overflow, CC BY-SA",link:it.link};
+}
+async function prog(q){
+  const gh=q.match(/^(?:github|гитхаб|найди (?:проект|репозиторий|библиотеку))\s+(.+)/i);
+  if(gh){
+    const d=await json("https://api.github.com/search/repositories?per_page=5&q="+encodeURIComponent(gh[1]));
+    if(!d.items?.length) return null;
+    return {a:d.items.map(r=>`${r.full_name} ★${r.stargazers_count}\n${r.description||""}\n${r.html_url}`).join("\n\n"),src:"GitHub"};
+  }
+  const term=q.replace(/^(код|code)\s*:?\s*/i,"").replace(/[?!]/g,"").replace(/(^|\s)(как|мне|сделать|напиши|покажи|на)(?=\s|$)/gi," ").replace(/\s+/g," ").trim();
+  if(!term) return null;
+  return await stack("ru.stackoverflow",term) || await stack("stackoverflow",term);
+}
+
+let llm=null, loading=false;
+async function loadBrain(size){
+  if(loading) return; loading=true;
+  const info=status;
+  try{
+    const gpu=navigator.gpu && await navigator.gpu.requestAdapter();
+    if(!gpu) throw new Error("этот браузер или устройство без WebGPU");
+    info("загружаю мозг…");
+    const webllm=await import("https://esm.run/@mlc-ai/web-llm");
+    const q=gpu.features.has("shader-f16")?"q4f16_1":"q4f32_1";
+    llm=await webllm.CreateMLCEngine(`Qwen2.5-Coder-${size}-Instruct-${q}-MLC`,{initProgressCallback:r=>info(`мозг: ${Math.round(r.progress*100)}%`)});
+    info(`мозг включён · Qwen2.5 Coder ${size}`); $("brainBtn").textContent="Мозг ✓";
+  }catch(e){ info("мозг не запустился: "+e.message); push({t:"Мозг не запустился: "+e.message}) }
+  loading=false;
+}
+async function think(q,onText){
+  const facts=Object.entries(learned).slice(-20).map(([k,v])=>k+": "+v.slice(0,200)).join("\n");
+  const found=fromLib(q);
+  const ref=found?"\nСправка из Википедии: "+found.a.slice(0,700):"";
+  const past=history.slice(-7,-1).map(m=>({role:m.me?"user":"assistant",content:m.t.slice(0,600)}));
+  const stream=await llm.chat.completions.create({stream:true,temperature:.3,max_tokens:1200,messages:[
+    {role:"system",content:"Ты помощник Секрет. Ты прежде всего программист: на просьбу о коде давай полный рабочий код и коротко объясняй по-русски. Домашние задания решай по шагам с ответом. По медицине давай только общие сведения и советуй врача. Если не знаешь, так и скажи."+(facts?"\nЧто ты выучил от пользователя:\n"+facts:"")+ref},
+    ...past,{role:"user",content:q}]});
+  let out="";
+  for await(const part of stream){out+=part.choices[0]?.delta?.content||"";if(out)onText(out)}
+  return {a:out||"Пустой ответ, спроси иначе.",src:"придумал сам, может ошибаться"};
+}
+
+function learn(k,v){learned[norm(k)]=v;store.set("kb",learned);retrain()}
+
+let skills=Object.assign(Object.create(null),store.get("skills",{}));
+function runSkill(code,input){
+  return new Promise(res=>{
+    const url=URL.createObjectURL(new Blob([code+"\nonmessage=async e=>{try{postMessage(String(await run(e.data)))}catch(x){postMessage('Ошибка в навыке: '+x.message)}}"],{type:"text/javascript"}));
+    const w=new Worker(url);
+    const done=t=>{clearTimeout(timer);w.terminate();URL.revokeObjectURL(url);res(t.slice(0,4000))};
+    const timer=setTimeout(()=>done("Навык завис, остановил."),5000);
+    w.onmessage=e=>done(e.data); w.onerror=e=>done("Ошибка в навыке: "+e.message);
+    w.postMessage(input);
+  });
+}
+async function writeSkill(name,task){
+  if(!llm) return {a:"Чтобы писать себе код, сначала нажми «Включить мозг»."};
+  const r=await llm.chat.completions.create({temperature:.2,max_tokens:700,messages:[
+    {role:"system",content:"Напиши на JavaScript функцию function run(input), где input — строка. Она возвращает строку. Без библиотек и DOM. Выведи только код."},
+    {role:"user",content:task}]});
+  const raw=r.choices[0].message.content;
+  const code=(raw.match(/```(?:\w+)?\n([\s\S]*?)```/)?.[1]||raw).trim();
+  if(!/function\s+run\s*\(/.test(code)) return {a:"Модель не смогла написать функцию. Опиши задачу проще."};
+  skills[name]=code; store.set("skills",skills);
+  return {a:`Написал и добавил навык, вызывай /${name}\n\n${code}`};
+}
+async function study(topic){
+  const w=await wiki(topic); if(!w) return {a:"Не нашёл, что изучать."};
+  learn("что такое "+topic,w.a); learn(topic,w.a);
+  return {...w,a:"Изучил и записал в базу:\n\n"+w.a};
+}
+
+const lib=Object.assign(Object.create(null),store.get("lib",{}));
+const TOPICS=["программирование","язык программирования","алгоритм","структура данных","Python","JavaScript","базы данных","компьютерная сеть","операционная система","медицина","анатомия человека","заболевание","математика","геометрия","физика","химия","биология","история России","всемирная история","география","русский язык","литература","астрономия","экономика"];
+const LIMIT=2000;
+const libSize=()=>Object.keys(lib).length;
+function fromLib(q){
+  const term=q.replace(/^\s*(что такое|кто такой|кто такая|кто такие|расскажи (про|о|об))\s+/i,"").replace(/[?!.]+$/,"");
+  let best=null,top=.85;
+  for(const k in lib){const s=score(term,k);if(s>top){top=s;best=k}}
+  return best?{a:lib[best].a,src:"изучил сам, Википедия: "+best,link:"https://ru.wikipedia.org/wiki/"+encodeURIComponent(best)}:null;
+}
+async function studyStep(){
+  const n=store.get("step",0), topic=TOPICS[n%TOPICS.length], offset=Math.floor(n/TOPICS.length)*20;
+  const d=await json("https://ru.wikipedia.org/w/api.php?origin=*&format=json&action=query&generator=search&gsrlimit=20&gsroffset="+offset+"&prop=extracts&exintro=1&explaintext=1&exsentences=3&exlimit=20&gsrsearch="+encodeURIComponent(topic));
+  for(const p of Object.values(d.query?.pages||{})) if(p.extract && libSize()<LIMIT) lib[p.title]={a:p.extract.trim().slice(0,600)};
+  store.set("lib",lib); store.set("step",n+1);
+  return topic;
+}
+let studying="";
+function status(t){
+  if(t) status.brain=t;
+  if(typeof document!=="undefined") document.getElementById("brainInfo").textContent=[studying,status.brain].filter(Boolean).join(" · ");
+}
+async function studyLoop(){
+  if(libSize()>=LIMIT){studying=`изучено статей: ${libSize()}`;status();return}
+  let pause=4000;
+  if(!document.hidden && !busy){
+    try{const t=await studyStep(); studying=`изучено ${libSize()}, читаю: ${t}`}
+    catch{studying=`изучено ${libSize()}, жду сеть`; pause=30000}
+    status();
+  }
+  setTimeout(studyLoop,pause);
+}
+
+async function answer(text,onText){
+  const q=text.trim(), low=q.toLowerCase().replace(/ё/g,"е");
+  let m;
+  if((m=q.match(/^запомни\s*:?\s*(.+?)\s*(?:=|—| - )\s*([\s\S]+)$/i))){
+    if(!norm(m[1])) return {a:"Нужен вопрос словами."};
+    learn(m[1],m[2]); return {a:"Запомнил."};
+  }
+  if(/^запомни (это|ответ)[.!]?$/.test(low)){
+    const [ask,rep]=history.slice(-3,-1);
+    if(!ask?.me||!rep||rep.me||!norm(ask.t)) return {a:"Нечего запоминать."};
+    learn(ask.t,rep.t); return {a:"Записал этот ответ в базу."};
+  }
+  if(/^запомни/i.test(q)) return {a:"Формат такой: запомни: вопрос = ответ"};
+  if((m=q.match(/^забудь\s*:?\s*(.+)$/i))){
+    const k=norm(m[1]);
+    if(!(k in learned)) return {a:"Такого в выученном нет."};
+    delete learned[k]; store.set("kb",learned); retrain(); return {a:"Забыл."};
+  }
+  if((m=q.match(/^навык\s*:?\s*([a-zа-яё0-9_]+)\s*=\s*([\s\S]+)$/i))){
+    try{return await writeSkill(m[1].toLowerCase(),m[2])}catch(e){return {a:"Не получилось написать: "+e.message}}
+  }
+  if((m=q.match(/^\/([a-zа-яё0-9_]+)\s*([\s\S]*)$/i))){
+    const code=skills[m[1].toLowerCase()];
+    return {a:code?await runSkill(code,m[2]):"Нет такого навыка. Создать: навык: имя = что делает"};
+  }
+  if((m=q.match(/^изучи\s*:?\s+(.+)$/i))){
+    try{return await study(m[1].trim())}catch(e){return {a:"Не получилось изучить: "+e.message}}
+  }
+  const c=calc(q); if(c!==null) return {a:c};
+  if(/котор(ый|ое) (сейчас )?час|сколько (сейчас )?времени/.test(low)) return {a:new Date().toLocaleTimeString("ru-RU")};
+  if(/какое сегодня число|какой сегодня день|сегодняшняя дата/.test(low)) return {a:new Date().toLocaleDateString("ru-RU",{weekday:"long",day:"numeric",month:"long",year:"numeric"})};
+  try{
+    if(!(llm&&/^(код|code)/.test(low)) && /^(код|code|github|гитхаб|найди (проект|репозиторий|библиотеку))[\s:]/.test(low)) return (await prog(q)) || {a:"Ничего не нашёл. Переформулируй короче."};
+    if((m=low.match(/погода\s+(?:сейчас\s+)?(?:в|во)\s+([a-zа-я\- ]+)/))) return await weather(m[1].trim());
+    if(/курс.*(доллар|евро|юан|валют|usd|eur|cny)/.test(low)) return await rates(low);
+    const kb=findKB(q); if(kb) return kb;
+    if(llm) return await think(q,onText);
+    const known=fromLib(q); if(known) return known;
+    const guess=brain.ask(q); if(guess) return guess;
+    if(isProg(low)) return (await prog(q)) || {a:"На программистских сайтах ничего не нашёл. Переформулируй короче."};
+    const w=await wiki(q);
+    if(w){ if(/^(что такое|кто так)/.test(low)) learn(q,w.a); return w; }
+  }catch(e){ return {a:"Не получилось ответить: "+e.message}; }
+  return {a:"Не знаю. Научи: запомни: "+q.replace(/\?+$/,"")+" = твой ответ"};
+}
+
+const $=id=>document.getElementById(id);
+function bubble(m){
+  const d=document.createElement("div"); d.className="m"+(m.me?" me":""); d.textContent=m.t;
+  if(m.src){
+    const s=document.createElement(m.link?"a":"span"); s.textContent=m.src;
+    if(m.link){s.href=m.link;s.target="_blank";s.rel="noopener"}
+    const w=document.createElement("small"); w.append(s); d.append(w);
+  }
+  $("wrap").append(d); $("log").scrollTop=$("log").scrollHeight; return d;
+}
+function render(){
+  $("wrap").textContent=""; history.forEach(bubble);
+  if(!history.length){
+    bubble({t:"Привет. Я Секрет. Спроси что-нибудь."});
+    const c=document.createElement("div"); c.className="chips";
+    for(const t of ["Что ты умеешь?","код: перевернуть строку python","github telegram bot","Курс доллара","Кто такой Юрий Гагарин?"]){
+      const b=document.createElement("button"); b.textContent=t; b.onclick=()=>send(t); c.append(b);
+    }
+    $("wrap").append(c);
+  }
+}
+function push(m){history.push(m);history=history.slice(-100);store.set("hist",history);return bubble(m)}
+let busy=false;
+async function send(text){
+  if(busy||!text.trim()) return; busy=true;
+  if(!history.length) $("wrap").textContent="";
+  push({me:true,t:text}); $("q").value="";
+  const wait=bubble({t:"…"});
+  const r=await answer(text,t=>{wait.textContent=t;$("log").scrollTop=$("log").scrollHeight});
+  wait.remove(); const el=push({t:r.a,src:r.src,link:r.link}); busy=false;
+}
+$("f").onsubmit=e=>{e.preventDefault();send($("q").value)};
+$("clr").onclick=()=>{if(busy)return;history=[];store.set("hist",history);render()};
+document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
+$("kbBtn").onclick=()=>{$("kbText").value=JSON.stringify(learned,null,1);$("kbN").textContent=`встроенных: ${BASE.length}, выученных: ${Object.keys(learned).length}, изучено самим: ${libSize()}`;$("kbDlg").showModal()};
+$("kbSave").onclick=()=>{
+  try{
+    const o=JSON.parse($("kbText").value);
+    if(!o||Array.isArray(o)||typeof o!=="object"||Object.values(o).some(v=>typeof v!=="string")) throw 0;
+    learned=Object.create(null); for(const [k,v] of Object.entries(o)) learned[norm(k)]=v;
+    store.set("kb",learned); retrain(); $("kbDlg").close();
+  }catch{alert("Это не похоже на JSON вида {\"вопрос\":\"ответ\"}")}
+};
+$("kbExp").onclick=()=>{
+  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([JSON.stringify(learned,null,1)],{type:"application/json"}));
+  a.download="knowledge.json"; a.click(); URL.revokeObjectURL(a.href);
+};
+const net=(()=>{
+  const c=$("net"),g=c.getContext("2d");let pts=[],hot=0;
+  const still=matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function size(){c.width=innerWidth;c.height=innerHeight;pts=Array.from({length:Math.min(80,innerWidth/14|0)},()=>({x:Math.random()*c.width,y:Math.random()*c.height,dx:Math.random()*.4-.2,dy:Math.random()*.4-.2}))}
+  function draw(){
+    g.clearRect(0,0,c.width,c.height);const k=busy?3:1;hot+=((busy?1:0)-hot)*.05;
+    for(const p of pts){p.x=(p.x+p.dx*k+c.width)%c.width;p.y=(p.y+p.dy*k+c.height)%c.height}
+    for(let i=0;i<pts.length;i++){
+      const a=pts[i];
+      for(let j=i+1;j<pts.length;j++){const b=pts[j],d=Math.hypot(a.x-b.x,a.y-b.y);if(d<130){g.strokeStyle=`rgba(124,108,255,${(1-d/130)*(.25+.4*hot)})`;g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);g.stroke()}}
+      g.fillStyle="rgba(33,212,194,.55)";g.beginPath();g.arc(a.x,a.y,2+hot,0,7);g.fill();
+    }
+    if(!still) requestAnimationFrame(draw);
+  }
+  addEventListener("resize",()=>{size();if(still)draw()});size();draw();
+})();
+const size=()=>/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)?"0.5B":"1.5B";
+$("brainBtn").onclick=()=>{if(!llm){store.set("auto",true);loadBrain(size())}};
+if(store.get("auto",false)) loadBrain(size());
+(async()=>{
+  try{
+    const shared=await json("lib"), n=Object.keys(shared).length;
+    Object.assign(lib,shared); studying=`общая база: ${n} статей`; status();
+    if(!n) studyLoop();
+  }catch{studyLoop()}
+})();
+render();
+retrain();
+</script>
+</body>
+</html>
