@@ -24,7 +24,7 @@ button:hover{border-color:var(--acc)}
 .m a{color:var(--acc2)}
 .m small{display:block;color:var(--mut);margin-top:6px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
-form{display:flex;gap:8px;padding:10px 14px calc(12px + env(safe-area-inset-bottom));max-width:788px;width:100%;margin:0 auto}
+form{display:flex;gap:8px;padding:10px 14px calc(76px + env(safe-area-inset-bottom));max-width:788px;width:100%;margin:0 auto}
 input,textarea{font:inherit;width:100%;border:1px solid var(--line);border-radius:22px;padding:11px 16px;background:var(--card);color:var(--fg);outline:none}
 textarea{border-radius:12px}
 input:focus{border-color:var(--acc)}
@@ -295,7 +295,7 @@ async function study(topic){
 
 const lib=Object.assign(Object.create(null),store.get("lib",{}));
 const TOPICS=["программирование","язык программирования","алгоритм","структура данных","Python","JavaScript","базы данных","компьютерная сеть","операционная система","медицина","анатомия человека","заболевание","математика","геометрия","физика","химия","биология","история России","всемирная история","география","русский язык","литература","астрономия","экономика"];
-const LIMIT=2000;
+const LIMIT=2000; // local fallback only, browser storage is small
 const libSize=()=>Object.keys(lib).length;
 function fromLib(q){
   const term=q.replace(/^\s*(что такое|кто такой|кто такая|кто такие|расскажи (про|о|об))\s+/i,"").replace(/[?!.]+$/,"");
