@@ -53,6 +53,7 @@ input:focus{border-color:var(--acc)}
 .m pre{margin:8px 0 0;padding:10px;border-radius:10px;background:#05060c;overflow-x:auto;white-space:pre;font:13px/1.45 ui-monospace,monospace}
 .m .copy{display:block;margin:4px 0 8px;font-size:12px;padding:4px 10px}
 dialog{width:min(560px,94vw);border:1px solid var(--line);border-radius:18px;background:#0e1020;color:var(--fg)}
+#docsList div{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:8px;overflow-wrap:anywhere}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 </style>
 </head>
@@ -64,6 +65,7 @@ dialog{width:min(560px,94vw);border:1px solid var(--line);border-radius:18px;bac
   <nav>
     <b>Секрет</b>
     <button id="clr">Новый чат</button>
+    <button id="docsBtn" hidden>Мои материалы</button>
     <button id="out" hidden>Выйти</button>
     <small id="brainInfo">нейросеть запускается…</small>
   </nav>
@@ -71,6 +73,14 @@ dialog{width:min(560px,94vw);border:1px solid var(--line);border-radius:18px;bac
 <div id="log"><div class="wrap" id="wrap"></div></div>
 <div id="att" hidden><span></span><button type="button" aria-label="Убрать файл">✕</button></div>
 <form id="f"><div class="bar"><button type="button" id="clip" aria-label="Прикрепить файл"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><input type="file" id="file" hidden><input id="q" placeholder="Спроси что-нибудь" autocomplete="off" aria-label="Сообщение"><button id="send" aria-label="Отправить"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div></form>
+
+<dialog id="docsDlg">
+  <b>Мои материалы</b>
+  <div id="docsList"></div>
+  <small id="docsMsg"></small>
+  <input type="file" id="docFile" hidden>
+  <div class="row"><button id="docAdd">Добавить файл</button><button id="docClose">Закрыть</button></div>
+</dialog>
 
 <script>
 "use strict";
@@ -451,7 +461,7 @@ async function answer(text,onText,file){
     if((m=low.match(/погода\s+(?:сейчас\s+)?(?:в|во)\s+([a-zа-я\- ]+)/))) return await weather(m[1].trim());
     if(/курс.*(доллар|евро|юан|валют|usd|eur|cny)/.test(low)) return await rates(low);
     const kb=findKB(q); if(kb) return kb;
-    if(DEF.test(q)){
+    if(DEF.test(q) && !store.get("docs",0)){ // with own materials the model must see the question
       const k=await fromLib(q); if(k) return k;
       const w=await wiki(q).catch(()=>null);
       if(w){ learn(q,w.a); return w; }
@@ -516,6 +526,43 @@ $("menuBtn").onclick=()=>$("menu").showModal();
 $("menu").onclick=e=>{if(e.target===$("menu"))$("menu").close()};
 $("clr").onclick=()=>{$("menu").close();if(busy)return;history=[];store.set("hist",history);render()};
 document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
+async function docsCall(method,body,query=""){
+  const r=await fetch("docs"+query,{method,headers:{"Content-Type":"application/json","x-owner":store.get("owner","")},body:body&&JSON.stringify(body),signal:AbortSignal.timeout(90000)});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(d.error||"HTTP "+r.status);
+  return d.names;
+}
+function showDocs(names){
+  store.set("docs",names.length);
+  $("docsList").textContent=names.length?"":"Пока пусто. Кинь конспект, учебник или инфу о себе: PDF, фото или текст.";
+  for(const n of names){
+    const row=document.createElement("div"), t=document.createElement("span"), x=document.createElement("button");
+    t.textContent=n; x.textContent="✕"; x.setAttribute("aria-label","Удалить "+n);
+    x.onclick=()=>docsDo("Удаляю…",()=>docsCall("DELETE",null,"?name="+encodeURIComponent(n)));
+    row.append(t,x); $("docsList").append(row);
+  }
+}
+async function docsDo(msg,job){
+  $("docsMsg").textContent=msg;
+  try{showDocs(await job()); $("docsMsg").textContent=""}catch(e){$("docsMsg").textContent="Не вышло: "+e.message}
+}
+async function addDoc(f){
+  const body={name:f.name};
+  if(f.type.startsWith("image/")) body.file={mime:"image/jpeg",data:await base64(await shrink(f))};
+  else if(f.type==="application/pdf"||/\.pdf$/i.test(f.name)){
+    if(f.size>3e6) throw new Error("PDF больше 3 МБ");
+    body.file={mime:"application/pdf",data:await base64(f)};
+  }else if(f.type.startsWith("text/")||TEXT_FILE.test(f.name)) body.text=await f.text();
+  else throw new Error("такой файл не читаю, Word сохрани как PDF");
+  return docsCall("POST",body);
+}
+$("docsBtn").onclick=()=>{$("menu").close();$("docsDlg").showModal();docsDo("Загружаю…",()=>docsCall("GET"))};
+$("docClose").onclick=()=>$("docsDlg").close();
+$("docAdd").onclick=()=>$("docFile").click();
+$("docFile").onchange=()=>{const f=$("docFile").files[0];$("docFile").value="";if(f)docsDo("Читаю "+f.name+"…",()=>addDoc(f))};
+const ownerUI=()=>$("docsBtn").hidden=!store.get("owner","");
+ownerUI(); addEventListener("hashchange",ownerUI);
+
 const net=(()=>{
   const c=$("net"),g=c.getContext("2d");let pts=[],hot=0;
   const still=matchMedia("(prefers-reduced-motion: reduce)").matches;
