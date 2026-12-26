@@ -93,6 +93,7 @@ let learned = Object.assign(Object.create(null), store.get("kb",{}));
 let history = store.get("hist",[]);
 try{localStorage.removeItem("cfg")}catch{}
 
+const DEF = /^\s*(что такое|кто такой|кто такая|кто такие|расскажи (про|о|об))\s+/i;
 const STOP = new Set("а и в на о об по у ли же бы мне ты расскажи скажи пожалуйста это такой такая".split(" "));
 const norm = s => s.toLowerCase().replace(/ё/g,"е").replace(/[^a-zа-я0-9\s]/g," ").replace(/\s+/g," ").trim();
 const toks = s => new Set(norm(s).split(" ").filter(w=>w && !STOP.has(w)).map(w=>w.slice(0,5)));
@@ -155,7 +156,7 @@ async function rates(q){
 }
 
 async function wiki(q){
-  const term=q.replace(/^(что такое|кто такой|кто такая|кто такие|расскажи (про|о|об)|найди)\s+/i,"").replace(/\?+$/,"").trim();
+  const term=q.replace(DEF,"").replace(/^найди\s+/i,"").replace(/\?+$/,"").trim();
   if(!term) return null;
   const u="https://ru.wikipedia.org/w/api.php?origin=*&format=json&action=query&generator=search&gsrlimit=1&prop=extracts|info&inprop=url&exintro=1&explaintext=1&exsentences=4&gsrsearch="+encodeURIComponent(term);
   const d=await json(u);
@@ -164,7 +165,8 @@ async function wiki(q){
 }
 
 const brain=(()=>{
-  const IN=256, HID=32; let w1,w2,b1,b2,data=[],answers=[];
+  const IN=256, HID=32; let w1,w2,b1,b2,data=[],answers=[],gen=0,ready=false;
+  const SLICE_MS=8, MAX_LEARNED=100; // findKB still searches everything learned
   const feats=s=>{const f=new Set();for(const w of norm(s).split(" ")){if(!w||STOP.has(w))continue;const t=" "+w+" ";for(let i=0;i<t.length-2;i++){let h=0;for(const c of t.slice(i,i+3))h=(h*31+c.charCodeAt(0))>>>0;f.add(h%IN)}}return [...f]};
   const forward=x=>{
     const h=b1.map((b,j)=>{let s=b;for(const i of x)s+=w1[j][i]/Math.sqrt(x.length);return Math.tanh(s)});
@@ -172,11 +174,12 @@ const brain=(()=>{
     const max=Math.max(...o), e=o.map(v=>Math.exp(v-max)), sum=e.reduce((a,c)=>a+c,0);
     return {h,p:e.map(v=>v/sum)};
   };
-  function train(){
+  async function train(){
+    const id=++gen; ready=false; let t=performance.now();
     data=[];answers=[];
     const add=(qs,a,src)=>{const y=answers.push({a,src,qs})-1;for(const q of qs){const x=feats(q);if(x.length)data.push({x,y})}};
     for(const [k,v] of BASE) add(k.split("|"),v,"из базы");
-    for(const [k,v] of Object.entries(learned)) add([k],v,"из выученного");
+    for(const [k,v] of Object.entries(learned).slice(-MAX_LEARNED)) add([k],v,"из выученного");
     const rnd=()=>Math.random()*.4-.2;
     w1=Array.from({length:HID},()=>Float64Array.from({length:IN},rnd));
     w2=Array.from({length:answers.length},()=>Float64Array.from({length:HID},rnd));
@@ -185,6 +188,9 @@ const brain=(()=>{
     for(let n=0;n<epochs;n++){
       loss=0;
       for(const {x,y} of [...data].sort(()=>Math.random()-.5)){
+        if(performance.now()-t>SLICE_MS){ // let the page breathe
+          await new Promise(r=>setTimeout(r)); if(id!==gen) return null; t=performance.now();
+        }
         const {h,p}=forward(x); loss-=Math.log(p[y]+1e-12);
         const dh=new Float64Array(HID);
         for(let k=0;k<answers.length;k++){
@@ -195,10 +201,11 @@ const brain=(()=>{
         for(let j=0;j<HID;j++){const g=dh[j]*(1-h[j]*h[j]);b1[j]-=lr*g;for(const i of x)w1[j][i]-=lr*g/Math.sqrt(x.length)}
       }
     }
+    ready=true;
     return `нейросеть: ${HID} нейронов · ${data.length} примеров · ошибка ${(loss/data.length).toFixed(3)}`;
   }
   function ask(q){
-    if(/^\s*(что такое|кто так)/i.test(q)) return null;
+    if(!ready||DEF.test(q)) return null;
     const x=feats(q); if(!x.length) return null;
     const {p}=forward(x), k=p.indexOf(Math.max(...p)), r=answers[k];
     if(p[k]<.6 || !r.qs.some(s=>score(q,s)>=.5)) return null;
@@ -209,7 +216,7 @@ const brain=(()=>{
 let trainTimer;
 function retrain(){
   clearTimeout(trainTimer);
-  trainTimer=setTimeout(()=>{const s=brain.train();if(typeof document!=="undefined")if(!llm&&!loading)status(s)},30);
+  trainTimer=setTimeout(async()=>{const s=await brain.train();if(s&&!llm&&!loading)status(s)},30);
 }
 
 const isProg=s=>/python|питон|javascript|\bjs\b|java|c\+\+|c#|\bphp\b|html|css|sql|react|node|linux|git|docker|termux|api|telegram|телеграм|бот|код|функци|массив|ошибк|error|exception|скрипт|парс|сайт|программ|библиотек/.test(s);
@@ -246,6 +253,7 @@ function dropBrain(){
 async function loadBrain(size){
   if(loading) return; loading=true;
   const info=status;
+  store.set("auto",false);
   try{
     const gpu=navigator.gpu && await navigator.gpu.requestAdapter();
     if(!gpu) throw new Error("этот браузер или устройство без WebGPU");
@@ -255,13 +263,13 @@ async function loadBrain(size){
     worker=new Worker("worker.js",{type:"module"});
     const failed=new Promise((_,no)=>{worker.onerror=()=>no(new Error("не запустился поток модели"))});
     llm=await Promise.race([failed,webllm.CreateWebWorkerMLCEngine(worker,`Qwen2.5-Coder-${size}-Instruct-${q}-MLC`,{initProgressCallback:r=>info(`мозг: ${Math.round(r.progress*100)}%`)})]);
-    info(`мозг включён · Qwen2.5 Coder ${size}`); $("brainBtn").textContent="Мозг ✓";
+    store.set("auto",true); info(`мозг включён · Qwen2.5 Coder ${size}`); $("brainBtn").textContent="Мозг ✓";
   }catch(e){ worker?.terminate(); worker=null; info("мозг не запустился: "+e.message); push({t:"Мозг не запустился: "+e.message}) }
   loading=false;
 }
 async function think(q,onText){
   const facts=Object.entries(learned).slice(-20).map(([k,v])=>k+": "+v.slice(0,200)).join("\n");
-  const found=fromLib(q);
+  const found=await fromLib(q);
   const ref=found?"\nСправка из Википедии: "+found.a.slice(0,700):"";
   const past=history.slice(-7,-1).map(m=>({role:m.me?"user":"assistant",content:m.t.slice(0,600)}));
   const messages=[
@@ -323,11 +331,17 @@ const lib=Object.assign(Object.create(null),store.get("lib",{}));
 const TOPICS=["программирование","язык программирования","алгоритм","структура данных","Python","JavaScript","базы данных","компьютерная сеть","операционная система","медицина","анатомия человека","заболевание","математика","геометрия","физика","химия","биология","история России","всемирная история","география","русский язык","литература","астрономия","экономика"];
 const LIMIT=2000; // local fallback only, browser storage is small
 const libSize=()=>Object.keys(lib).length;
-function fromLib(q){
-  const term=q.replace(/^\s*(что такое|кто такой|кто такая|кто такие|расскажи (про|о|об))\s+/i,"").replace(/[?!.]+$/,"");
-  let best=null,top=.85;
-  for(const k in lib){const s=score(term,k);if(s>top){top=s;best=k}}
-  return best?{a:lib[best].a,src:"изучил сам, Википедия: "+best,link:"https://ru.wikipedia.org/wiki/"+encodeURIComponent(best)}:null;
+// The shared library is searched on the server; `lib` is only the offline fallback.
+async function fromLib(q){
+  const term=q.replace(DEF,"").replace(/[?!.]+$/,"").trim();
+  if(!norm(term)) return null;
+  let title=null,top=.85;
+  for(const k in lib){const s=score(term,k);if(s>top){top=s;title=k}}
+  let text=title&&lib[title].a;
+  if(!title){
+    try{const r=await json("lib?q="+encodeURIComponent(term),{signal:AbortSignal.timeout(6000)}); title=r.title; text=r.a}catch{}
+  }
+  return title?{a:text,src:"изучил сам, Википедия: "+title,link:"https://ru.wikipedia.org/wiki/"+encodeURIComponent(title)}:null;
 }
 async function studyStep(){
   const n=store.get("step",0), topic=TOPICS[n%TOPICS.length], offset=Math.floor(n/TOPICS.length)*20;
@@ -344,6 +358,7 @@ function status(t){
 async function studyLoop(){
   if(libSize()>=LIMIT){studying=`изучено статей: ${libSize()}`;status();return}
   let pause=4000;
+  pause=30000;
   if(!document.hidden && !busy){
     try{const t=await studyStep(); studying=`изучено ${libSize()}, читаю: ${t}`}
     catch{studying=`изучено ${libSize()}, жду сеть`; pause=30000}
@@ -388,12 +403,17 @@ async function answer(text,onText){
     if((m=low.match(/погода\s+(?:сейчас\s+)?(?:в|во)\s+([a-zа-я\- ]+)/))) return await weather(m[1].trim());
     if(/курс.*(доллар|евро|юан|валют|usd|eur|cny)/.test(low)) return await rates(low);
     const kb=findKB(q); if(kb) return kb;
+    if(DEF.test(q)){
+      const k=await fromLib(q); if(k) return k;
+      const w=await wiki(q).catch(()=>null);
+      if(w){ learn(q,w.a); return w; }
+    }
     if(llm){ $("send").textContent="■"; return await think(q,onText); }
-    const known=fromLib(q); if(known) return known;
+    const known=await fromLib(q); if(known) return known;
     const guess=brain.ask(q); if(guess) return guess;
     if(isProg(low)) return (await prog(q)) || {a:"На программистских сайтах ничего не нашёл. Переформулируй короче."};
     const w=await wiki(q);
-    if(w){ if(/^(что такое|кто так)/.test(low)) learn(q,w.a); return w; }
+    if(w) return w;
   }catch(e){ return {a:"Не получилось ответить: "+e.message}; }
   return {a:"Не знаю. Научи: запомни: "+q.replace(/\?+$/,"")+" = твой ответ"};
 }
@@ -432,7 +452,7 @@ async function send(text){
 $("f").onsubmit=e=>{e.preventDefault();if(stopThinking)stopThinking();else send($("q").value)};
 $("clr").onclick=()=>{if(busy)return;history=[];store.set("hist",history);render()};
 document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
-$("kbBtn").onclick=()=>{$("kbText").value=JSON.stringify(learned,null,1);$("kbN").textContent=`встроенных: ${BASE.length}, выученных: ${Object.keys(learned).length}, изучено самим: ${libSize()}`;$("kbDlg").showModal()};
+$("kbBtn").onclick=()=>{$("kbText").value=JSON.stringify(learned,null,1);$("kbN").textContent=`встроенных: ${BASE.length}, выученных: ${Object.keys(learned).length}, изучено локально: ${libSize()}`;$("kbDlg").showModal()};
 $("kbSave").onclick=()=>{
   try{
     const o=JSON.parse($("kbText").value);
@@ -462,12 +482,12 @@ const net=(()=>{
   addEventListener("resize",()=>{size();if(still)draw()});size();draw();
 })();
 const size=()=>phone()?"0.5B":"1.5B";
-$("brainBtn").onclick=()=>{if(!llm){store.set("auto",true);loadBrain(size())}};
+$("brainBtn").onclick=()=>{if(!llm) loadBrain(size())};
 if(store.get("auto",false)) loadBrain(size());
 (async()=>{
   try{
-    const shared=await json("lib"), n=Object.keys(shared).length;
-    Object.assign(lib,shared); studying=`общая база: ${n} статей`; status();
+    const {n}=await json("lib?count");
+    studying=`общая база: ${n} статей`; status();
     if(!n) studyLoop();
   }catch{studyLoop()}
 })();
