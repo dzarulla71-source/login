@@ -10,10 +10,18 @@
 body{margin:0;height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,sans-serif}
 #net{position:fixed;inset:0;width:100%;height:100%;z-index:-1}
 header{display:flex;gap:8px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line);backdrop-filter:blur(8px)}
-header div{flex:1;min-width:0}
-header button{font-size:13px;padding:6px 9px}
-header b{font-size:19px;background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent}
-header small{display:block;color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header b,#menu b{font-size:19px;background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent}
+#menuBtn{width:40px;height:40px;padding:0;display:grid;place-items:center;border:0;background:none}
+#menuBtn svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+#menu{margin:0;padding:0;width:min(290px,80vw);height:100dvh;max-height:100dvh;border:0;border-right:1px solid var(--line);border-radius:0}
+#menu[open]{animation:slide .2s}
+@keyframes slide{from{transform:translateX(-100%)}}
+#menu::backdrop{background:#0009}
+#menu nav{display:flex;flex-direction:column;gap:4px;height:100%;padding:18px 12px}
+#menu b{width:max-content;padding:0 12px 12px}
+#menu button{border:0;border-radius:12px;background:none;text-align:left;padding:13px 12px;font-size:16px}
+#menu button:hover{background:#ffffff0f}
+#menu small{margin-top:auto;padding:0 12px;color:var(--mut);font-size:12px}
 button{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:999px;padding:7px 13px;cursor:pointer}
 button:hover{border-color:var(--acc)}
 #log{flex:1;overflow:auto;padding:16px 14px}
@@ -48,7 +56,16 @@ dialog{width:min(560px,94vw);border:1px solid var(--line);border-radius:18px;bac
 </head>
 <body>
 <canvas id="net"></canvas>
-<header><div><b>Секрет</b><small id="brainInfo">нейросеть запускается…</small></div><button id="brainBtn">Включить мозг</button><button id="kbBtn">База</button><button id="clr">Новый чат</button></header>
+<header><button id="menuBtn" aria-label="Меню"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button><b>Секрет</b></header>
+<dialog id="menu">
+  <nav>
+    <b>Секрет</b>
+    <button id="clr">Новый чат</button>
+    <button id="kbBtn">База</button>
+    <button id="brainBtn">Включить мозг</button>
+    <small id="brainInfo">нейросеть запускается…</small>
+  </nav>
+</dialog>
 <div id="log"><div class="wrap" id="wrap"></div></div>
 <div id="att" hidden><span></span><button type="button" aria-label="Убрать файл">✕</button></div>
 <form id="f"><div class="bar"><button type="button" id="clip" aria-label="Прикрепить файл"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><input type="file" id="file" hidden><input id="q" placeholder="Спроси что-нибудь" autocomplete="off" aria-label="Сообщение"><button id="send" aria-label="Отправить"><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg><svg class="halt" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button></div></form>
@@ -64,7 +81,19 @@ dialog{width:min(560px,94vw);border:1px solid var(--line);border-radius:18px;bac
 "use strict";
 const BASE = [
  ["привет|здравствуй|добрый день|хай|салам","Привет. Спрашивай."],
- ["как дела|как ты","Работаю. У тебя что?"],
+ ["как дела|как ты|как у тебя дела|как твои дела|привет как дела|как поживаешь|как жизнь","Всё нормально, спасибо. А у тебя как?"],
+ ["хорошо|нормально|отлично|у меня все хорошо|тоже хорошо","Рад слышать. Чем помочь?"],
+ ["плохо|не очень|так себе|у меня все плохо","Сочувствую. Что случилось?"],
+ ["что делаешь|чем занимаешься|что нового","Жду вопросов. Могу помочь с уроками или кодом."],
+ ["доброе утро","Доброе утро."],
+ ["добрый вечер","Добрый вечер."],
+ ["спокойной ночи|доброй ночи","Спокойной ночи."],
+ ["сколько тебе лет","Возраста у меня нет, я программа."],
+ ["кто тебя создал|кто тебя сделал","Меня собрал мой владелец как своего чат-помощника."],
+ ["ты человек|ты бот|ты робот","Я программа, не человек."],
+ ["помоги|мне нужна помощь|можешь помочь","Конечно. Напиши задачу или прикрепи фото через «+»."],
+ ["молодец|круто|класс|супер","Приятно. Что дальше?"],
+ ["мне скучно","Могу загадать загадку, дать задачку или написать с тобой игру на Python."],
  ["кто ты|как тебя зовут|твое имя","Я Секрет — чат-помощник с базой знаний и поиском в интернете."],
  ["что ты умеешь|помощь|help","Отвечаю из базы, ищу по программированию на Stack Overflow («код: …») и GitHub («github …»), ищу в Википедии, считаю (2*(3+4)), говорю время, погоду («погода в Казани») и курс валют («курс доллара»).\nУчусь: «запомни: вопрос = ответ», «запомни это», «изучи: тема». Забыть: «забудь: вопрос».\nПишу себе новые команды: «навык: имя = что делает», вызов «/имя текст» (нужен включённый мозг)."],
  ["спасибо|благодарю","Пожалуйста."],
@@ -460,16 +489,13 @@ async function answer(text,onText,file){
       const w=await wiki(q).catch(()=>null);
       if(w){ learn(q,w.a); return w; }
     }
-    const task=TASK.test(q)||isProg(low);
-    let sky=null;
-    if(task){ sky=await cloud(q,onText); if(!sky.failed) return sky; }
+    const sky=await cloud(q,onText); if(!sky.failed) return sky;
     if(llm){ $("send").classList.add("stop"); return await think(q,onText); }
-    if(sky) return sky;
+    if(TASK.test(q)||isProg(low)) return sky;
     const known=await fromLib(q); if(known) return known;
     const guess=brain.ask(q); if(guess) return guess;
     const w=await wiki(q);
     if(w) return w;
-    const last=await cloud(q,onText); if(!last.failed) return last;
   }catch(e){ return {a:"Не получилось ответить: "+e.message}; }
   return {a:"Не знаю. Научи: запомни: "+q.replace(/\?+$/,"")+" = твой ответ"};
 }
@@ -521,9 +547,11 @@ async function send(text){
   wait.remove(); const el=push({t:r.a,src:r.src,link:r.link}); busy=false;
 }
 $("f").onsubmit=e=>{e.preventDefault();if(stopThinking)stopThinking();else send($("q").value)};
-$("clr").onclick=()=>{if(busy)return;history=[];store.set("hist",history);render()};
+$("menuBtn").onclick=()=>$("menu").showModal();
+$("menu").onclick=e=>{if(e.target===$("menu"))$("menu").close()};
+$("clr").onclick=()=>{$("menu").close();if(busy)return;history=[];store.set("hist",history);render()};
 document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
-$("kbBtn").onclick=()=>{$("kbText").value=JSON.stringify(learned,null,1);$("kbN").textContent=`встроенных: ${BASE.length}, выученных: ${Object.keys(learned).length}, изучено локально: ${libSize()}`;$("kbDlg").showModal()};
+$("kbBtn").onclick=()=>{$("menu").close();$("kbText").value=JSON.stringify(learned,null,1);$("kbN").textContent=`встроенных: ${BASE.length}, выученных: ${Object.keys(learned).length}, изучено локально: ${libSize()}`;$("kbDlg").showModal()};
 $("kbSave").onclick=()=>{
   try{
     const o=JSON.parse($("kbText").value);
