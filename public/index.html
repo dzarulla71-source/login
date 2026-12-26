@@ -43,8 +43,6 @@ input:focus{border-color:var(--acc)}
 .bar button:focus-visible{outline:2px solid var(--acc2)}
 .bar svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .bar #send,.bar #send:hover{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#fff}
-#send .halt,#send.stop .go{display:none}
-#send.stop .halt{display:block;fill:currentColor}
 #att{max-width:788px;width:100%;margin:0 auto;padding:0 14px;display:flex;gap:8px;align-items:center;color:var(--mut);font-size:14px}
 #att[hidden]{display:none}
 #att span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -61,21 +59,12 @@ dialog{width:min(560px,94vw);border:1px solid var(--line);border-radius:18px;bac
   <nav>
     <b>Секрет</b>
     <button id="clr">Новый чат</button>
-    <button id="kbBtn">База</button>
-    <button id="brainBtn">Включить мозг</button>
     <small id="brainInfo">нейросеть запускается…</small>
   </nav>
 </dialog>
 <div id="log"><div class="wrap" id="wrap"></div></div>
 <div id="att" hidden><span></span><button type="button" aria-label="Убрать файл">✕</button></div>
-<form id="f"><div class="bar"><button type="button" id="clip" aria-label="Прикрепить файл"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><input type="file" id="file" hidden><input id="q" placeholder="Спроси что-нибудь" autocomplete="off" aria-label="Сообщение"><button id="send" aria-label="Отправить"><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg><svg class="halt" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button></div></form>
-
-<dialog id="kbDlg">
-  <b>База знаний</b> <span id="kbN"></span>
-  <label>Выученное (JSON: вопрос → ответ)</label>
-  <textarea id="kbText" rows="12"></textarea>
-  <div class="row"><button id="kbSave">Сохранить</button><button id="kbExp">Скачать</button><button data-close>Закрыть</button></div>
-</dialog>
+<form id="f"><div class="bar"><button type="button" id="clip" aria-label="Прикрепить файл"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><input type="file" id="file" hidden><input id="q" placeholder="Спроси что-нибудь" autocomplete="off" aria-label="Сообщение"><button id="send" aria-label="Отправить"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div></form>
 
 <script>
 "use strict";
@@ -95,7 +84,7 @@ const BASE = [
  ["молодец|круто|класс|супер","Приятно. Что дальше?"],
  ["мне скучно","Могу загадать загадку, дать задачку или написать с тобой игру на Python."],
  ["кто ты|как тебя зовут|твое имя","Я Секрет — чат-помощник с базой знаний и поиском в интернете."],
- ["что ты умеешь|помощь|help","Отвечаю из базы, ищу по программированию на Stack Overflow («код: …») и GitHub («github …»), ищу в Википедии, считаю (2*(3+4)), говорю время, погоду («погода в Казани») и курс валют («курс доллара»).\nУчусь: «запомни: вопрос = ответ», «запомни это», «изучи: тема». Забыть: «забудь: вопрос».\nПишу себе новые команды: «навык: имя = что делает», вызов «/имя текст» (нужен включённый мозг)."],
+ ["что ты умеешь|помощь|help","Отвечаю из базы, ищу по программированию на Stack Overflow («код: …») и GitHub («github …»), ищу в Википедии, считаю (2*(3+4)), говорю время, погоду («погода в Казани») и курс валют («курс доллара»).\nУчусь: «запомни: вопрос = ответ», «запомни это», «изучи: тема». Забыть: «забудь: вопрос».\nПишу себе новые команды: «навык: имя = что делает», вызов «/имя текст»."],
  ["спасибо|благодарю","Пожалуйста."],
  ["пока|до свидания","Давай."],
  ["что такое интернет","Всемирная сеть соединённых компьютеров, которые обмениваются данными по общим протоколам."],
@@ -265,7 +254,7 @@ const brain=(()=>{
 let trainTimer;
 function retrain(){
   clearTimeout(trainTimer);
-  trainTimer=setTimeout(async()=>{const s=await brain.train();if(s&&!llm&&!loading)status(s)},30);
+  trainTimer=setTimeout(async()=>{const s=await brain.train();if(s)status(s)},30);
 }
 
 const isProg=s=>/python|питон|javascript|\bjs\b|java|c\+\+|c#|\bphp\b|html|css|sql|react|node|linux|git|docker|termux|api|telegram|телеграм|бот|код|функци|массив|ошибк|error|exception|скрипт|парс|сайт|программ|библиотек/.test(s);
@@ -291,61 +280,6 @@ async function prog(q){
   return await stack("ru.stackoverflow",term) || await stack("stackoverflow",term);
 }
 
-let llm=null, loading=false, worker=null, stopThinking=null;
-let STALL_FIRST=90000, STALL_NEXT=30000; // ms without a new token before giving up
-const phone=()=>/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
-function dropBrain(){
-  store.set("auto",false);
-  worker?.terminate(); worker=null; llm=null;
-  $("brainBtn").textContent="Включить мозг"; status("мозг выключен");
-}
-async function loadBrain(size){
-  if(loading) return; loading=true;
-  const info=status;
-  store.set("auto",false);
-  try{
-    const gpu=navigator.gpu && await navigator.gpu.requestAdapter();
-    if(!gpu) throw new Error("этот браузер или устройство без WebGPU");
-    info("загружаю мозг…");
-    const webllm=await import("https://esm.run/@mlc-ai/web-llm");
-    const q=gpu.features.has("shader-f16")?"q4f16_1":"q4f32_1";
-    worker=new Worker("worker.js",{type:"module"});
-    const failed=new Promise((_,no)=>{worker.onerror=()=>no(new Error("не запустился поток модели"))});
-    llm=await Promise.race([failed,webllm.CreateWebWorkerMLCEngine(worker,`Qwen2.5-Coder-${size}-Instruct-${q}-MLC`,{initProgressCallback:r=>info(`мозг: ${Math.round(r.progress*100)}%`)})]);
-    store.set("auto",true); info(`мозг включён · Qwen2.5 Coder ${size}`); $("brainBtn").textContent="Мозг ✓";
-  }catch(e){ worker?.terminate(); worker=null; info("мозг не запустился: "+e.message); push({t:"Мозг не запустился: "+e.message}) }
-  loading=false;
-}
-async function think(q,onText){
-  const facts=Object.entries(learned).slice(-20).map(([k,v])=>k+": "+v.slice(0,200)).join("\n");
-  const found=await fromLib(q);
-  const ref=found?"\nСправка из Википедии: "+found.a.slice(0,700):"";
-  const past=history.slice(-7,-1).map(m=>({role:m.me?"user":"assistant",content:m.t.slice(0,600)}));
-  const messages=[
-    {role:"system",content:"Ты помощник Секрет. Ты прежде всего программист: на просьбу о коде давай полный рабочий код и коротко объясняй по-русски. Домашние задания решай по шагам с ответом. По медицине давай только общие сведения и советуй врача. Если не знаешь, так и скажи."+(facts?"\nЧто ты выучил от пользователя:\n"+facts:"")+ref},
-    ...past,{role:"user",content:q}];
-  let out="", timer, ticker, give;
-  const started=Date.now();
-  const stopped=new Promise(res=>{give=res});
-  const stop=why=>{give(why);dropBrain()};
-  const arm=ms=>{clearTimeout(timer);timer=setTimeout(()=>stop("stall"),ms)};
-  stopThinking=()=>stop("user");
-  ticker=setInterval(()=>{if(!out)onText(`думаю… ${Math.round((Date.now()-started)/1000)} с`)},1000);
-  arm(STALL_FIRST);
-  const run=(async()=>{
-    const stream=await llm.chat.completions.create({stream:true,temperature:.3,max_tokens:phone()?500:1200,messages});
-    for await(const part of stream){arm(STALL_NEXT);out+=part.choices[0]?.delta?.content||"";if(out)onText(out)}
-    return "done";
-  })();
-  try{
-    const why=await Promise.race([run,stopped]);
-    if(why==="done") return {a:out||"Пустой ответ, спроси иначе.",src:"придумал сам, может ошибаться"};
-    const note=why==="user"?"Остановил.":"Мозг завис, выключил его. Похоже, устройство не тянет модель.";
-    return {a:(out?out+"\n\n":"")+note};
-  }catch(e){ dropBrain(); throw e }
-  finally{ clearTimeout(timer); clearInterval(ticker); stopThinking=null; $("send").classList.remove("stop"); }
-}
-
 function learn(k,v){learned[norm(k)]=v;store.set("kb",learned);retrain()}
 
 let skills=Object.assign(Object.create(null),store.get("skills",{}));
@@ -360,11 +294,9 @@ function runSkill(code,input){
   });
 }
 async function writeSkill(name,task){
-  if(!llm) return {a:"Чтобы писать себе код, сначала нажми «Включить мозг»."};
-  const r=await llm.chat.completions.create({temperature:.2,max_tokens:700,messages:[
-    {role:"system",content:"Напиши на JavaScript функцию function run(input), где input — строка. Она возвращает строку. Без библиотек и DOM. Выведи только код."},
-    {role:"user",content:task}]});
-  const raw=r.choices[0].message.content;
+  const r=await cloud("Напиши на JavaScript функцию function run(input), где input — строка. Она возвращает строку. Без библиотек и DOM. Выведи только код. Задача: "+task,()=>{});
+  if(r.failed) return r;
+  const raw=r.a;
   const code=(raw.match(/```(?:\w+)?\n([\s\S]*?)```/)?.[1]||raw).trim();
   if(!/function\s+run\s*\(/.test(code)) return {a:"Модель не смогла написать функцию. Опиши задачу проще."};
   skills[name]=code; store.set("skills",skills);
@@ -486,7 +418,7 @@ async function answer(text,onText,file){
   if(/котор(ый|ое) (сейчас )?час|сколько (сейчас )?времени/.test(low)) return {a:new Date().toLocaleTimeString("ru-RU")};
   if(/какое сегодня число|какой сегодня день|сегодняшняя дата/.test(low)) return {a:new Date().toLocaleDateString("ru-RU",{weekday:"long",day:"numeric",month:"long",year:"numeric"})};
   try{
-    if(!(llm&&/^(код|code)/.test(low)) && /^(код|code|github|гитхаб|найди (проект|репозиторий|библиотеку))[\s:]/.test(low)) return (await prog(q)) || {a:"Ничего не нашёл. Переформулируй короче."};
+    if(/^(код|code|github|гитхаб|найди (проект|репозиторий|библиотеку))[\s:]/.test(low)) return (await prog(q)) || {a:"Ничего не нашёл. Переформулируй короче."};
     if((m=low.match(/погода\s+(?:сейчас\s+)?(?:в|во)\s+([a-zа-я\- ]+)/))) return await weather(m[1].trim());
     if(/курс.*(доллар|евро|юан|валют|usd|eur|cny)/.test(low)) return await rates(low);
     const kb=findKB(q); if(kb) return kb;
@@ -496,7 +428,6 @@ async function answer(text,onText,file){
       if(w){ learn(q,w.a); return w; }
     }
     const sky=await cloud(q,onText); if(!sky.failed) return sky;
-    if(llm){ $("send").classList.add("stop"); return await think(q,onText); }
     if(TASK.test(q)||isProg(low)) return sky;
     const known=await fromLib(q); if(known) return known;
     const guess=brain.ask(q); if(guess) return guess;
@@ -549,24 +480,11 @@ async function send(text){
   const r=await answer(text,t=>{wait.textContent=t;$("log").scrollTop=$("log").scrollHeight},file);
   wait.remove(); const el=push({t:r.a,src:r.src,link:r.link}); busy=false;
 }
-$("f").onsubmit=e=>{e.preventDefault();if(stopThinking)stopThinking();else send($("q").value)};
+$("f").onsubmit=e=>{e.preventDefault();send($("q").value)};
 $("menuBtn").onclick=()=>$("menu").showModal();
 $("menu").onclick=e=>{if(e.target===$("menu"))$("menu").close()};
 $("clr").onclick=()=>{$("menu").close();if(busy)return;history=[];store.set("hist",history);render()};
 document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
-$("kbBtn").onclick=()=>{$("menu").close();$("kbText").value=JSON.stringify(learned,null,1);$("kbN").textContent=`встроенных: ${BASE.length}, выученных: ${Object.keys(learned).length}, изучено локально: ${libSize()}`;$("kbDlg").showModal()};
-$("kbSave").onclick=()=>{
-  try{
-    const o=JSON.parse($("kbText").value);
-    if(!o||Array.isArray(o)||typeof o!=="object"||Object.values(o).some(v=>typeof v!=="string")) throw 0;
-    learned=Object.create(null); for(const [k,v] of Object.entries(o)) learned[norm(k)]=v;
-    store.set("kb",learned); retrain(); $("kbDlg").close();
-  }catch{alert("Это не похоже на JSON вида {\"вопрос\":\"ответ\"}")}
-};
-$("kbExp").onclick=()=>{
-  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([JSON.stringify(learned,null,1)],{type:"application/json"}));
-  a.download="knowledge.json"; a.click(); URL.revokeObjectURL(a.href);
-};
 const net=(()=>{
   const c=$("net"),g=c.getContext("2d");let pts=[],hot=0;
   const still=matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -583,9 +501,6 @@ const net=(()=>{
   }
   addEventListener("resize",()=>{size();if(still)draw()});size();draw();
 })();
-const size=()=>phone()?"0.5B":"1.5B";
-$("brainBtn").onclick=()=>{if(!llm) loadBrain(size())};
-if(!phone() && store.get("auto",false)) loadBrain(size());
 (async()=>{
   try{
     const {n}=await json("lib?count");
