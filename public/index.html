@@ -24,6 +24,11 @@ header b,#menu b{font-size:19px;background:linear-gradient(90deg,var(--acc),var(
 #menu small{margin-top:auto;padding:0 12px;color:var(--mut);font-size:12px}
 button{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:999px;padding:7px 13px;cursor:pointer}
 button:hover{border-color:var(--acc)}
+#gate{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;gap:18px;align-items:center;justify-content:center;background:var(--bg);text-align:center;padding:24px}
+#gate[hidden]{display:none}
+#gate b{font-size:34px;background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent}
+#gate button{background:#fff;color:#1f1f1f;border:0;font-size:16px;padding:13px 22px}
+#gate small{color:var(--mut)}
 #log{flex:1;overflow:auto;padding:16px 14px}
 .wrap{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
 .m{align-self:flex-start;max-width:92%;padding:11px 15px;border-radius:4px 18px 18px 18px;background:var(--card);border:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere;animation:in .25s}
@@ -54,11 +59,13 @@ dialog{width:min(560px,94vw);border:1px solid var(--line);border-radius:18px;bac
 </head>
 <body>
 <canvas id="net"></canvas>
+<div id="gate" hidden><b>Секрет</b><button id="google">Войти через Google</button><small id="gateErr"></small></div>
 <header><button id="menuBtn" aria-label="Меню"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button><b>Секрет</b></header>
 <dialog id="menu">
   <nav>
     <b>Секрет</b>
     <button id="clr">Новый чат</button>
+    <button id="out" hidden>Выйти</button>
     <small id="brainInfo">нейросеть запускается…</small>
   </nav>
 </dialog>
@@ -128,8 +135,36 @@ try{localStorage.removeItem("cfg")}catch{}
 function takeKey(){
   const m=location.hash.match(/^#key=([\w-]+)$/); if(!m) return;
   store.set("owner",m[1]); window.history.replaceState(null,"",location.pathname);
+  const g=document.getElementById("gate"); if(g) g.hidden=true;
 }
 takeKey(); addEventListener("hashchange",takeKey);
+
+// Google sign-in through Netlify Identity
+const ID="/.netlify/identity/";
+function saveAuth(t){store.set("auth",{token:t.access_token,refresh:t.refresh_token,until:Date.now()+(t.expires_in-60)*1000})}
+async function authHeader(){
+  let a=store.get("auth",null); if(!a) return {};
+  if(Date.now()>a.until){
+    try{
+      const r=await fetch(ID+"token",{method:"POST",body:new URLSearchParams({grant_type:"refresh_token",refresh_token:a.refresh})});
+      if(!r.ok){ if(r.status<500) store.set("auth",null); return {} }
+      saveAuth(await r.json()); a=store.get("auth",null);
+    }catch{ return {} }
+  }
+  return {Authorization:"Bearer "+a.token};
+}
+async function gate(){
+  const back=new URLSearchParams(location.hash.slice(1));
+  if(back.get("access_token")) saveAuth(Object.fromEntries(back));
+  if(back.get("access_token")||back.get("error")) window.history.replaceState(null,"",location.pathname);
+  document.getElementById("gateErr").textContent=back.get("error_description")||"";
+  let on=false;
+  try{on=(await (await fetch(ID+"settings")).json()).external?.google}catch{}
+  if(!on) return; // not switched on in Netlify yet
+  const signed=!!(await authHeader()).Authorization;
+  document.getElementById("out").hidden=!signed;
+  document.getElementById("gate").hidden=signed||!!store.get("owner","");
+}
 
 const DEF = /^\s*(что такое|кто такой|кто такая|кто такие|расскажи (про|о|об))\s+/i;
 const STOP = new Set("а и в на о об по у ли же бы мне ты расскажи скажи пожалуйста это такой такая".split(" "));
@@ -354,7 +389,7 @@ async function cloud(q,onText,file){
   const started=Date.now();
   const ticker=setInterval(()=>onText(`думаю… ${Math.round((Date.now()-started)/1000)} с`),1000);
   try{
-    const r=await fetch("ai",{method:"POST",headers:{"Content-Type":"application/json","x-owner":store.get("owner","")},body:JSON.stringify({q,past,file}),signal:AbortSignal.timeout(58000)});
+    const r=await fetch("ai",{method:"POST",headers:{"Content-Type":"application/json","x-owner":store.get("owner",""),...await authHeader()},body:JSON.stringify({q,past,file}),signal:AbortSignal.timeout(58000)});
     const d=await r.json().catch(()=>({}));
     if(r.ok&&d.a) return {a:d.a};
     return {a:d.error||(r.status===429?"Слишком часто, подожди минуту.":"Облачный мозг не ответил (HTTP "+r.status+")."),failed:true};
@@ -481,6 +516,9 @@ async function send(text){
   wait.remove(); const el=push({t:r.a,src:r.src,link:r.link}); busy=false;
 }
 $("f").onsubmit=e=>{e.preventDefault();send($("q").value)};
+$("google").onclick=()=>location.assign(ID+"authorize?provider=google");
+$("out").onclick=()=>{store.set("auth",null);store.set("hist",[]);location.reload()};
+gate();
 $("menuBtn").onclick=()=>$("menu").showModal();
 $("menu").onclick=e=>{if(e.target===$("menu"))$("menu").close()};
 $("clr").onclick=()=>{$("menu").close();if(busy)return;history=[];store.set("hist",history);render()};

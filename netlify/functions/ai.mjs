@@ -11,6 +11,23 @@ const SYSTEM = "Ты помощник Секрет. Отвечай по-русс
 
 const reply = (status, data) => Response.json(data, { status });
 
+// Sign-in is enforced only once Google is switched on in Netlify Identity.
+async function signedIn(req) {
+  const id = new URL("/.netlify/identity/", req.url);
+  try {
+    const s = await fetch(new URL("settings", id), { signal: AbortSignal.timeout(5000) });
+    if (s.status === 404) return true;
+    if (!(await s.json()).external?.google) return true;
+    const auth = req.headers.get("authorization");
+    if (!auth) return false;
+    const u = await fetch(new URL("user", id), { headers: { Authorization: auth }, signal: AbortSignal.timeout(5000) });
+    return u.ok;
+  } catch (e) {
+    console.log("identity", e.message);
+    return false;
+  }
+}
+
 export default async (req) => {
   if (req.method !== "POST") return reply(405, { error: "Только POST." });
   const key = process.env.GEMINI_API_KEY, base = process.env.GOOGLE_GEMINI_BASE_URL;
@@ -35,6 +52,7 @@ export default async (req) => {
   }));
 
   const owner = createHash("sha256").update(req.headers.get("x-owner") ?? "").digest("hex") === OWNER_HASH;
+  if (!owner && !(await signedIn(req))) return reply(401, { error: "Сначала войди через Google." });
   const store = getStore("secret");
   const day = "ai-" + new Date().toISOString().slice(0, 10);
   const used = owner ? 0 : ((await store.get(day, { type: "json" })) ?? 0);
