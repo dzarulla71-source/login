@@ -235,7 +235,14 @@ async function prog(q){
   return await stack("ru.stackoverflow",term) || await stack("stackoverflow",term);
 }
 
-let llm=null, loading=false;
+let llm=null, loading=false, worker=null, stopThinking=null;
+let STALL_FIRST=90000, STALL_NEXT=30000; // ms without a new token before giving up
+const phone=()=>/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+function dropBrain(){
+  store.set("auto",false);
+  worker?.terminate(); worker=null; llm=null;
+  $("brainBtn").textContent="Включить мозг"; status("мозг выключен");
+}
 async function loadBrain(size){
   if(loading) return; loading=true;
   const info=status;
@@ -245,9 +252,11 @@ async function loadBrain(size){
     info("загружаю мозг…");
     const webllm=await import("https://esm.run/@mlc-ai/web-llm");
     const q=gpu.features.has("shader-f16")?"q4f16_1":"q4f32_1";
-    llm=await webllm.CreateMLCEngine(`Qwen2.5-Coder-${size}-Instruct-${q}-MLC`,{initProgressCallback:r=>info(`мозг: ${Math.round(r.progress*100)}%`)});
+    worker=new Worker("worker.js",{type:"module"});
+    const failed=new Promise((_,no)=>{worker.onerror=()=>no(new Error("не запустился поток модели"))});
+    llm=await Promise.race([failed,webllm.CreateWebWorkerMLCEngine(worker,`Qwen2.5-Coder-${size}-Instruct-${q}-MLC`,{initProgressCallback:r=>info(`мозг: ${Math.round(r.progress*100)}%`)})]);
     info(`мозг включён · Qwen2.5 Coder ${size}`); $("brainBtn").textContent="Мозг ✓";
-  }catch(e){ info("мозг не запустился: "+e.message); push({t:"Мозг не запустился: "+e.message}) }
+  }catch(e){ worker?.terminate(); worker=null; info("мозг не запустился: "+e.message); push({t:"Мозг не запустился: "+e.message}) }
   loading=false;
 }
 async function think(q,onText){
@@ -255,12 +264,29 @@ async function think(q,onText){
   const found=fromLib(q);
   const ref=found?"\nСправка из Википедии: "+found.a.slice(0,700):"";
   const past=history.slice(-7,-1).map(m=>({role:m.me?"user":"assistant",content:m.t.slice(0,600)}));
-  const stream=await llm.chat.completions.create({stream:true,temperature:.3,max_tokens:1200,messages:[
+  const messages=[
     {role:"system",content:"Ты помощник Секрет. Ты прежде всего программист: на просьбу о коде давай полный рабочий код и коротко объясняй по-русски. Домашние задания решай по шагам с ответом. По медицине давай только общие сведения и советуй врача. Если не знаешь, так и скажи."+(facts?"\nЧто ты выучил от пользователя:\n"+facts:"")+ref},
-    ...past,{role:"user",content:q}]});
-  let out="";
-  for await(const part of stream){out+=part.choices[0]?.delta?.content||"";if(out)onText(out)}
-  return {a:out||"Пустой ответ, спроси иначе.",src:"придумал сам, может ошибаться"};
+    ...past,{role:"user",content:q}];
+  let out="", timer, ticker, give;
+  const started=Date.now();
+  const stopped=new Promise(res=>{give=res});
+  const stop=why=>{give(why);dropBrain()};
+  const arm=ms=>{clearTimeout(timer);timer=setTimeout(()=>stop("stall"),ms)};
+  stopThinking=()=>stop("user");
+  ticker=setInterval(()=>{if(!out)onText(`думаю… ${Math.round((Date.now()-started)/1000)} с`)},1000);
+  arm(STALL_FIRST);
+  const run=(async()=>{
+    const stream=await llm.chat.completions.create({stream:true,temperature:.3,max_tokens:phone()?500:1200,messages});
+    for await(const part of stream){arm(STALL_NEXT);out+=part.choices[0]?.delta?.content||"";if(out)onText(out)}
+    return "done";
+  })();
+  try{
+    const why=await Promise.race([run,stopped]);
+    if(why==="done") return {a:out||"Пустой ответ, спроси иначе.",src:"придумал сам, может ошибаться"};
+    const note=why==="user"?"Остановил.":"Мозг завис, выключил его. Похоже, устройство не тянет модель.";
+    return {a:(out?out+"\n\n":"")+note};
+  }catch(e){ dropBrain(); throw e }
+  finally{ clearTimeout(timer); clearInterval(ticker); stopThinking=null; $("send").textContent="→"; }
 }
 
 function learn(k,v){learned[norm(k)]=v;store.set("kb",learned);retrain()}
@@ -362,7 +388,7 @@ async function answer(text,onText){
     if((m=low.match(/погода\s+(?:сейчас\s+)?(?:в|во)\s+([a-zа-я\- ]+)/))) return await weather(m[1].trim());
     if(/курс.*(доллар|евро|юан|валют|usd|eur|cny)/.test(low)) return await rates(low);
     const kb=findKB(q); if(kb) return kb;
-    if(llm) return await think(q,onText);
+    if(llm){ $("send").textContent="■"; return await think(q,onText); }
     const known=fromLib(q); if(known) return known;
     const guess=brain.ask(q); if(guess) return guess;
     if(isProg(low)) return (await prog(q)) || {a:"На программистских сайтах ничего не нашёл. Переформулируй короче."};
@@ -403,7 +429,7 @@ async function send(text){
   const r=await answer(text,t=>{wait.textContent=t;$("log").scrollTop=$("log").scrollHeight});
   wait.remove(); const el=push({t:r.a,src:r.src,link:r.link}); busy=false;
 }
-$("f").onsubmit=e=>{e.preventDefault();send($("q").value)};
+$("f").onsubmit=e=>{e.preventDefault();if(stopThinking)stopThinking();else send($("q").value)};
 $("clr").onclick=()=>{if(busy)return;history=[];store.set("hist",history);render()};
 document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
 $("kbBtn").onclick=()=>{$("kbText").value=JSON.stringify(learned,null,1);$("kbN").textContent=`встроенных: ${BASE.length}, выученных: ${Object.keys(learned).length}, изучено самим: ${libSize()}`;$("kbDlg").showModal()};
@@ -435,7 +461,7 @@ const net=(()=>{
   }
   addEventListener("resize",()=>{size();if(still)draw()});size();draw();
 })();
-const size=()=>/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)?"0.5B":"1.5B";
+const size=()=>phone()?"0.5B":"1.5B";
 $("brainBtn").onclick=()=>{if(!llm){store.set("auto",true);loadBrain(size())}};
 if(store.get("auto",false)) loadBrain(size());
 (async()=>{
