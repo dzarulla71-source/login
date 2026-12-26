@@ -29,6 +29,11 @@ input,textarea{font:inherit;width:100%;border:1px solid var(--line);border-radiu
 textarea{border-radius:12px}
 input:focus{border-color:var(--acc)}
 #send{background:linear-gradient(135deg,var(--acc),var(--acc2));border:0;min-width:48px}
+#att{max-width:788px;width:100%;margin:0 auto;padding:0 14px;display:flex;gap:8px;align-items:center;color:var(--mut);font-size:14px}
+#att[hidden]{display:none}
+#att span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.m pre{margin:8px 0 0;padding:10px;border-radius:10px;background:#05060c;overflow-x:auto;white-space:pre;font:13px/1.45 ui-monospace,monospace}
+.m .copy{display:block;margin:4px 0 8px;font-size:12px;padding:4px 10px}
 dialog{width:min(560px,94vw);border:1px solid var(--line);border-radius:18px;background:#0e1020;color:var(--fg)}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 </style>
@@ -37,7 +42,8 @@ dialog{width:min(560px,94vw);border:1px solid var(--line);border-radius:18px;bac
 <canvas id="net"></canvas>
 <header><div><b>Секрет</b><small id="brainInfo">нейросеть запускается…</small></div><button id="brainBtn">Включить мозг</button><button id="kbBtn">База</button><button id="clr">Новый чат</button></header>
 <div id="log"><div class="wrap" id="wrap"></div></div>
-<form id="f"><input id="q" placeholder="Спроси что-нибудь" autocomplete="off" aria-label="Сообщение"><button id="send">→</button></form>
+<div id="att" hidden><span></span><button type="button" aria-label="Убрать файл">✕</button></div>
+<form id="f"><button type="button" id="clip" aria-label="Прикрепить файл">📎</button><input type="file" id="file" hidden><input id="q" placeholder="Спроси что-нибудь" autocomplete="off" aria-label="Сообщение"><button id="send">→</button></form>
 
 <dialog id="kbDlg">
   <b>База знаний</b> <span id="kbN"></span>
@@ -341,7 +347,7 @@ async function fromLib(q){
   if(!title){
     try{const r=await json("lib?q="+encodeURIComponent(term),{signal:AbortSignal.timeout(6000)}); title=r.title; text=r.a}catch{}
   }
-  return title?{a:text,src:"изучил сам, Википедия: "+title,link:"https://ru.wikipedia.org/wiki/"+encodeURIComponent(title)}:null;
+  return title?{a:text}:null;
 }
 async function studyStep(){
   const n=store.get("step",0), topic=TOPICS[n%TOPICS.length], offset=Math.floor(n/TOPICS.length)*20;
@@ -367,7 +373,45 @@ async function studyLoop(){
   setTimeout(studyLoop,pause);
 }
 
-async function answer(text,onText){
+const TASK=/(^|\s)(создай|напиши|сделай|реши|решить|разбери|объясни|исправь|переведи|сочини|составь|докажи|помоги|проверь)/i;
+async function cloud(q,onText,file){
+  const past=history.slice(-7,-1).map(m=>({me:!!m.me,t:m.t}));
+  const started=Date.now();
+  const ticker=setInterval(()=>onText(`думаю… ${Math.round((Date.now()-started)/1000)} с`),1000);
+  try{
+    const r=await fetch("ai",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({q,past,file}),signal:AbortSignal.timeout(58000)});
+    const d=await r.json().catch(()=>({}));
+    if(r.ok&&d.a) return {a:d.a};
+    return {a:d.error||(r.status===429?"Слишком часто, подожди минуту.":"Облачный мозг не ответил (HTTP "+r.status+")."),failed:true};
+  }catch{ return {a:"Нет связи с облачным мозгом.",failed:true} }
+  finally{ clearInterval(ticker) }
+}
+
+const TEXT_FILE=/\.(txt|md|csv|json|py|js|ts|html|css|java|c|h|cpp|cs|php|rb|go|rs|sql|sh|pas|xml|yml|yaml|log|ini)$/i;
+const base64=blob=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(",")[1]);r.onerror=no;r.readAsDataURL(blob)});
+async function shrink(img){ // phone photos are huge; 1600px is enough to read homework
+  const bmp=await createImageBitmap(img), k=Math.min(1,1600/Math.max(bmp.width,bmp.height));
+  const c=document.createElement("canvas"); c.width=bmp.width*k; c.height=bmp.height*k;
+  const g=c.getContext("2d"); g.fillStyle="#fff"; g.fillRect(0,0,c.width,c.height); g.drawImage(bmp,0,0,c.width,c.height); bmp.close();
+  return new Promise(ok=>c.toBlob(ok,"image/jpeg",.85));
+}
+async function askFile(f,q,onText){
+  try{
+    if(f.type.startsWith("image/")) return await cloud(q,onText,{mime:"image/jpeg",data:await base64(await shrink(f))});
+    if(f.type==="application/pdf"||/\.pdf$/i.test(f.name)){
+      if(f.size>3e6) return {a:"PDF больше 3 МБ. Пришли нужные страницы фотками."};
+      return await cloud(q,onText,{mime:"application/pdf",data:await base64(f)});
+    }
+    if(f.type.startsWith("text/")||TEXT_FILE.test(f.name)){
+      const t=await f.text();
+      return await cloud(`${q||"Разбери файл. Если это задание, реши."}\n\nФайл ${f.name}:\n${t.slice(0,50000)}`,onText);
+    }
+    return {a:"Такой файл не читаю. Пришли фото, PDF или текст (Word сохрани как PDF)."};
+  }catch{ return {a:"Не смог открыть файл. Попробуй фото в JPG или PDF."} }
+}
+
+async function answer(text,onText,file){
+  if(file) return askFile(file,text.trim(),onText);
   const q=text.trim(), low=q.toLowerCase().replace(/ё/g,"е");
   let m;
   if((m=q.match(/^запомни\s*:?\s*(.+?)\s*(?:=|—| - )\s*([\s\S]+)$/i))){
@@ -408,20 +452,35 @@ async function answer(text,onText){
       const w=await wiki(q).catch(()=>null);
       if(w){ learn(q,w.a); return w; }
     }
+    const task=TASK.test(q)||isProg(low);
+    let sky=null;
+    if(task){ sky=await cloud(q,onText); if(!sky.failed) return sky; }
     if(llm){ $("send").textContent="■"; return await think(q,onText); }
+    if(sky) return sky;
     const known=await fromLib(q); if(known) return known;
     const guess=brain.ask(q); if(guess) return guess;
-    if(isProg(low)) return (await prog(q)) || {a:"На программистских сайтах ничего не нашёл. Переформулируй короче."};
     const w=await wiki(q);
     if(w) return w;
+    const last=await cloud(q,onText); if(!last.failed) return last;
   }catch(e){ return {a:"Не получилось ответить: "+e.message}; }
   return {a:"Не знаю. Научи: запомни: "+q.replace(/\?+$/,"")+" = твой ответ"};
 }
 
 const $=id=>document.getElementById(id);
+function fill(d,text){
+  text.split(/```[\w+#-]*\n?/).forEach((part,i)=>{
+    if(!part) return;
+    if(!(i%2)) return d.append(part.trim());
+    const pre=document.createElement("pre"), b=document.createElement("button");
+    pre.textContent=part.replace(/\n$/,""); b.className="copy"; b.textContent="Копировать";
+    b.onclick=()=>navigator.clipboard.writeText(pre.textContent).then(()=>b.textContent="Скопировано");
+    d.append(pre,b);
+  });
+}
 function bubble(m){
-  const d=document.createElement("div"); d.className="m"+(m.me?" me":""); d.textContent=m.t;
-  if(m.src){
+  const d=document.createElement("div"); d.className="m"+(m.me?" me":"");
+  fill(d,m.t);
+  if(m.src && !m.src.startsWith("изучил сам")){ // old history still has it
     const s=document.createElement(m.link?"a":"span"); s.textContent=m.src;
     if(m.link){s.href=m.link;s.target="_blank";s.rel="noopener"}
     const w=document.createElement("small"); w.append(s); d.append(w);
@@ -441,12 +500,21 @@ function render(){
 }
 function push(m){history.push(m);history=history.slice(-100);store.set("hist",history);return bubble(m)}
 let busy=false;
+let attached=null;
+function attach(f){
+  attached=f; $("att").hidden=!f; $("file").value="";
+  $("att").firstElementChild.textContent=f?f.name:"";
+}
+$("clip").onclick=()=>$("file").click();
+$("file").onchange=()=>attach($("file").files[0]||null);
+$("att").lastElementChild.onclick=()=>attach(null);
 async function send(text){
-  if(busy||!text.trim()) return; busy=true;
+  const file=attached;
+  if(busy||(!text.trim()&&!file)) return; busy=true;
   if(!history.length) $("wrap").textContent="";
-  push({me:true,t:text}); $("q").value="";
+  push({me:true,t:[file&&"📎 "+file.name,text].filter(Boolean).join("\n")}); $("q").value=""; attach(null);
   const wait=bubble({t:"…"});
-  const r=await answer(text,t=>{wait.textContent=t;$("log").scrollTop=$("log").scrollHeight});
+  const r=await answer(text,t=>{wait.textContent=t;$("log").scrollTop=$("log").scrollHeight},file);
   wait.remove(); const el=push({t:r.a,src:r.src,link:r.link}); busy=false;
 }
 $("f").onsubmit=e=>{e.preventDefault();if(stopThinking)stopThinking();else send($("q").value)};
@@ -483,7 +551,7 @@ const net=(()=>{
 })();
 const size=()=>phone()?"0.5B":"1.5B";
 $("brainBtn").onclick=()=>{if(!llm) loadBrain(size())};
-if(store.get("auto",false)) loadBrain(size());
+if(!phone() && store.get("auto",false)) loadBrain(size());
 (async()=>{
   try{
     const {n}=await json("lib?count");
