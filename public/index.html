@@ -24,11 +24,20 @@ button:hover{border-color:var(--acc)}
 .m a{color:var(--acc2)}
 .m small{display:block;color:var(--mut);margin-top:6px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
-form{display:flex;gap:8px;padding:10px 14px calc(76px + env(safe-area-inset-bottom));max-width:788px;width:100%;margin:0 auto}
+form{padding:10px 14px calc(76px + env(safe-area-inset-bottom));max-width:788px;width:100%;margin:0 auto}
 input,textarea{font:inherit;width:100%;border:1px solid var(--line);border-radius:22px;padding:11px 16px;background:var(--card);color:var(--fg);outline:none}
 textarea{border-radius:12px}
 input:focus{border-color:var(--acc)}
-#send{background:linear-gradient(135deg,var(--acc),var(--acc2));border:0;min-width:48px}
+.bar{display:flex;align-items:center;gap:4px;padding:6px;border:1px solid var(--line);border-radius:28px;background:#121425f2;box-shadow:0 8px 30px #0008;transition:border-color .2s,box-shadow .2s}
+.bar:focus-within{border-color:var(--acc);box-shadow:0 8px 30px #7c6cff40}
+.bar #q{flex:1;min-width:0;border:0;background:none;padding:8px 6px}
+.bar button{flex:none;width:42px;height:42px;padding:0;display:grid;place-items:center;border:0;border-radius:50%;background:none;color:var(--mut)}
+.bar button:hover{color:var(--fg);background:#ffffff0f}
+.bar button:focus-visible{outline:2px solid var(--acc2)}
+.bar svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.bar #send,.bar #send:hover{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#fff}
+#send .halt,#send.stop .go{display:none}
+#send.stop .halt{display:block;fill:currentColor}
 #att{max-width:788px;width:100%;margin:0 auto;padding:0 14px;display:flex;gap:8px;align-items:center;color:var(--mut);font-size:14px}
 #att[hidden]{display:none}
 #att span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -43,7 +52,7 @@ dialog{width:min(560px,94vw);border:1px solid var(--line);border-radius:18px;bac
 <header><div><b>Секрет</b><small id="brainInfo">нейросеть запускается…</small></div><button id="brainBtn">Включить мозг</button><button id="kbBtn">База</button><button id="clr">Новый чат</button></header>
 <div id="log"><div class="wrap" id="wrap"></div></div>
 <div id="att" hidden><span></span><button type="button" aria-label="Убрать файл">✕</button></div>
-<form id="f"><button type="button" id="clip" aria-label="Прикрепить файл">📎</button><input type="file" id="file" hidden><input id="q" placeholder="Спроси что-нибудь" autocomplete="off" aria-label="Сообщение"><button id="send">→</button></form>
+<form id="f"><div class="bar"><button type="button" id="clip" aria-label="Прикрепить файл"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><input type="file" id="file" hidden><input id="q" placeholder="Спроси что-нибудь" autocomplete="off" aria-label="Сообщение"><button id="send" aria-label="Отправить"><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg><svg class="halt" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button></div></form>
 
 <dialog id="kbDlg">
   <b>База знаний</b> <span id="kbN"></span>
@@ -300,7 +309,7 @@ async function think(q,onText){
     const note=why==="user"?"Остановил.":"Мозг завис, выключил его. Похоже, устройство не тянет модель.";
     return {a:(out?out+"\n\n":"")+note};
   }catch(e){ dropBrain(); throw e }
-  finally{ clearTimeout(timer); clearInterval(ticker); stopThinking=null; $("send").textContent="→"; }
+  finally{ clearTimeout(timer); clearInterval(ticker); stopThinking=null; $("send").classList.remove("stop"); }
 }
 
 function learn(k,v){learned[norm(k)]=v;store.set("kb",learned);retrain()}
@@ -455,7 +464,7 @@ async function answer(text,onText,file){
     const task=TASK.test(q)||isProg(low);
     let sky=null;
     if(task){ sky=await cloud(q,onText); if(!sky.failed) return sky; }
-    if(llm){ $("send").textContent="■"; return await think(q,onText); }
+    if(llm){ $("send").classList.add("stop"); return await think(q,onText); }
     if(sky) return sky;
     const known=await fromLib(q); if(known) return known;
     const guess=brain.ask(q); if(guess) return guess;
