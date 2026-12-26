@@ -23,7 +23,6 @@ button:hover{border-color:var(--acc)}
 @keyframes in{from{opacity:0;transform:translateY(8px)}}
 .m a{color:var(--acc2)}
 .m small{display:block;color:var(--mut);margin-top:6px}
-.chips{display:flex;flex-wrap:wrap;gap:8px}
 form{padding:10px 14px calc(76px + env(safe-area-inset-bottom));max-width:788px;width:100%;margin:0 auto}
 input,textarea{font:inherit;width:100%;border:1px solid var(--line);border-radius:22px;padding:11px 16px;background:var(--card);color:var(--fg);outline:none}
 textarea{border-radius:12px}
@@ -500,11 +499,6 @@ function render(){
   $("wrap").textContent=""; history.forEach(bubble);
   if(!history.length){
     bubble({t:"Привет. Я Секрет. Спроси что-нибудь."});
-    const c=document.createElement("div"); c.className="chips";
-    for(const t of ["Что ты умеешь?","код: перевернуть строку python","github telegram bot","Курс доллара","Кто такой Юрий Гагарин?"]){
-      const b=document.createElement("button"); b.textContent=t; b.onclick=()=>send(t); c.append(b);
-    }
-    $("wrap").append(c);
   }
 }
 function push(m){history.push(m);history=history.slice(-100);store.set("hist",history);return bubble(m)}
