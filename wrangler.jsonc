@@ -1,0 +1,12 @@
+{
+  "name": "secret-chat",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public" },
+  "ai": { "binding": "AI" },
+  // no database_id: wrangler creates the database on first deploy
+  "d1_databases": [{ "binding": "DB", "database_name": "secret-chat" }],
+  "triggers": { "crons": ["*/5 * * * *"] },
+  // FILL: Google OAuth client ID. While empty the site is open without sign-in.
+  "vars": { "GOOGLE_CLIENT_ID": "" }
+}

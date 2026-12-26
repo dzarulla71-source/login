@@ -1,3 +1,4 @@
 # Секрет
 
-Чат-помощник. `public/` — страница, `netlify/functions/learn.mjs` каждые 5 минут пополняет общую базу из Википедии, `lib.mjs` отдаёт её по `/lib`.
+Чат на Cloudflare Workers: страница в `public/`, сервер в `cloudflare/worker.js`.
+Деплой: Workers Builds, ветка `cloudflare`, команда `npx wrangler deploy`.

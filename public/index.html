@@ -27,7 +27,6 @@ button:hover{border-color:var(--acc)}
 #gate{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;gap:18px;align-items:center;justify-content:center;background:var(--bg);text-align:center;padding:24px}
 #gate[hidden]{display:none}
 #gate b{font-size:34px;background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent}
-#gate button{background:#fff;color:#1f1f1f;border:0;font-size:16px;padding:13px 22px}
 #gate small{color:var(--mut)}
 #log{flex:1;overflow:auto;padding:16px 14px}
 .wrap{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
@@ -36,7 +35,7 @@ button:hover{border-color:var(--acc)}
 @keyframes in{from{opacity:0;transform:translateY(8px)}}
 .m a{color:var(--acc2)}
 .m small{display:block;color:var(--mut);margin-top:6px}
-form{padding:10px 14px calc(76px + env(safe-area-inset-bottom));max-width:788px;width:100%;margin:0 auto}
+form{padding:10px 14px calc(12px + env(safe-area-inset-bottom));max-width:788px;width:100%;margin:0 auto}
 input,textarea{font:inherit;width:100%;border:1px solid var(--line);border-radius:22px;padding:11px 16px;background:var(--card);color:var(--fg);outline:none}
 textarea{border-radius:12px}
 input:focus{border-color:var(--acc)}
@@ -59,7 +58,7 @@ dialog{width:min(560px,94vw);border:1px solid var(--line);border-radius:18px;bac
 </head>
 <body>
 <canvas id="net"></canvas>
-<div id="gate" hidden><b>Секрет</b><button id="google">Войти через Google</button><small id="gateErr"></small></div>
+<div id="gate" hidden><b>Секрет</b><div id="google"></div><small id="gateErr"></small></div>
 <header><button id="menuBtn" aria-label="Меню"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button><b>Секрет</b></header>
 <dialog id="menu">
   <nav>
@@ -139,33 +138,27 @@ function takeKey(){
 }
 takeKey(); addEventListener("hashchange",takeKey);
 
-// Google sign-in through Netlify Identity
-const ID="/.netlify/identity/";
-function saveAuth(t){store.set("auth",{token:t.access_token,refresh:t.refresh_token,until:Date.now()+(t.expires_in-60)*1000})}
-async function authHeader(){
-  let a=store.get("auth",null); if(!a) return {};
-  if(Date.now()>a.until){
-    try{
-      const r=await fetch(ID+"token",{method:"POST",body:new URLSearchParams({grant_type:"refresh_token",refresh_token:a.refresh})});
-      if(!r.ok){ if(r.status<500) store.set("auth",null); return {} }
-      saveAuth(await r.json()); a=store.get("auth",null);
-    }catch{ return {} }
-  }
-  return {Authorization:"Bearer "+a.token};
-}
+// Google sign-in: the button and the token come from Google, the Worker checks the token
+function tokenData(t){try{return JSON.parse(atob(t.split(".")[1].replace(/-/g,"+").replace(/_/g,"/")))}catch{return null}}
+function freshToken(){const t=store.get("auth",null); return t&&tokenData(t)?.exp*1000>Date.now()+30000?t:""}
+async function authHeader(){const t=freshToken(); return t?{Authorization:"Bearer "+t}:{}}
 async function gate(){
-  const back=new URLSearchParams(location.hash.slice(1));
-  if(back.get("access_token")) saveAuth(Object.fromEntries(back));
-  if(back.get("access_token")||back.get("error")) window.history.replaceState(null,"",location.pathname);
-  document.getElementById("gateErr").textContent=back.get("error_description")||"";
-  let on=false;
-  try{on=(await (await fetch(ID+"settings")).json()).external?.google}catch{}
-  if(!on) return; // not switched on in Netlify yet
-  const signed=!!(await authHeader()).Authorization;
-  document.getElementById("out").hidden=!signed;
-  document.getElementById("gate").hidden=signed||!!store.get("owner","");
+  let id="";
+  try{id=(await (await fetch("config")).json()).google}catch{}
+  if(!id) return; // no client ID yet: open site
+  const el=x=>document.getElementById(x);
+  el("out").hidden=!freshToken();
+  if(freshToken()||store.get("owner","")) return;
+  el("gate").hidden=false;
+  const sc=document.createElement("script"); sc.src="https://accounts.google.com/gsi/client";
+  sc.onload=()=>{
+    google.accounts.id.initialize({client_id:id,auto_select:true,callback:r=>{store.set("auth",r.credential);el("gate").hidden=true;el("out").hidden=false}});
+    google.accounts.id.renderButton(el("google"),{theme:"outline",size:"large",text:"signin_with",locale:"ru"});
+    google.accounts.id.prompt();
+  };
+  sc.onerror=()=>el("gateErr").textContent="Не загрузился вход Google. Проверь сеть.";
+  document.head.append(sc);
 }
-
 const DEF = /^\s*(что такое|кто такой|кто такая|кто такие|расскажи (про|о|об))\s+/i;
 const STOP = new Set("а и в на о об по у ли же бы мне ты расскажи скажи пожалуйста это такой такая".split(" "));
 const norm = s => s.toLowerCase().replace(/ё/g,"е").replace(/[^a-zа-я0-9\s]/g," ").replace(/\s+/g," ").trim();
@@ -392,6 +385,7 @@ async function cloud(q,onText,file){
     const r=await fetch("ai",{method:"POST",headers:{"Content-Type":"application/json","x-owner":store.get("owner",""),...await authHeader()},body:JSON.stringify({q,past,file}),signal:AbortSignal.timeout(58000)});
     const d=await r.json().catch(()=>({}));
     if(r.ok&&d.a) return {a:d.a};
+    if(r.status===401) gate();
     return {a:d.error||(r.status===429?"Слишком часто, подожди минуту.":"Облачный мозг не ответил (HTTP "+r.status+")."),failed:true};
   }catch{ return {a:"Нет связи с облачным мозгом.",failed:true} }
   finally{ clearInterval(ticker) }
@@ -516,7 +510,6 @@ async function send(text){
   wait.remove(); const el=push({t:r.a,src:r.src,link:r.link}); busy=false;
 }
 $("f").onsubmit=e=>{e.preventDefault();send($("q").value)};
-$("google").onclick=()=>location.assign(ID+"authorize?provider=google");
 $("out").onclick=()=>{store.set("auth",null);store.set("hist",[]);location.reload()};
 gate();
 $("menuBtn").onclick=()=>$("menu").showModal();
