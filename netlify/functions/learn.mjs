@@ -2,13 +2,14 @@
 import { getStore } from "@netlify/blobs";
 
 const TOPICS = ["программирование","язык программирования","алгоритм","структура данных","Python","JavaScript","базы данных","компьютерная сеть","операционная система","медицина","анатомия человека","заболевание","математика","геометрия","физика","химия","биология","история России","всемирная история","география","русский язык","литература","астрономия","экономика"];
-const LIMIT = 10000;
+const LIMIT = 20000;
 const PER_RUN = 5;
 const BUDGET_MS = 18000; // scheduled functions are stopped after 30 s
 
 export default async () => {
   const store = getStore("secret");
   const lib = (await store.get("lib", { type: "json" })) ?? {};
+  if (Object.keys(lib).length >= LIMIT) return; // full: don't rewrite the blob for nothing
   let step = (await store.get("step", { type: "json" })) ?? 0;
 
   const start = Date.now();

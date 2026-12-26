@@ -1,9 +1,11 @@
 // Cloud answers (tasks, code, photos, files) through Netlify AI Gateway, so the phone does no heavy work.
 // The gateway spends the team's Netlify credits, hence the daily cap and the per-visitor rate limit.
 import { getStore } from "@netlify/blobs";
+import { createHash } from "node:crypto";
 
 const MODEL = "gemini-3.5-flash-lite";
-const DAILY_LIMIT = 20; // requests per day for the whole site
+const DAILY_LIMIT = 20; // requests per day for everyone except the owner
+const OWNER_HASH = "42575b130b893c31b882f893dcb3ab140a6da70fa8f433f7b7a1051ba428e889"; // sha-256 of the owner key; the key itself is not in the repo
 const MAX_BODY = 4_500_000; // bytes; Netlify rejects bodies over ~6 MB
 const SYSTEM = "Ты помощник Секрет. Отвечай по-русски, по делу. На просьбу о коде давай полный рабочий код в блоке ``` и коротко объясняй, как запустить. Домашние задания решай по шагам с ответом; на фото или в файле сначала прочитай задание, потом реши все пункты. Если что-то не читается, так и скажи. Не используй заголовки и таблицы markdown.";
 
@@ -32,11 +34,12 @@ export default async (req) => {
     parts: [{ text: String(m.t ?? "").slice(0, 3000) }],
   }));
 
+  const owner = createHash("sha256").update(req.headers.get("x-owner") ?? "").digest("hex") === OWNER_HASH;
   const store = getStore("secret");
   const day = "ai-" + new Date().toISOString().slice(0, 10);
-  const used = (await store.get(day, { type: "json" })) ?? 0;
+  const used = owner ? 0 : ((await store.get(day, { type: "json" })) ?? 0);
   if (used >= DAILY_LIMIT) return reply(429, { error: "Дневной лимит облачного мозга кончился, завтра снова заработает." });
-  await store.setJSON(day, used + 1);
+  if (!owner) await store.setJSON(day, used + 1);
 
   try {
     const res = await fetch(`${base}/v1beta/models/${MODEL}:generateContent`, {
@@ -64,5 +67,5 @@ export default async (req) => {
 
 export const config = {
   path: "/ai",
-  rateLimit: { windowLimit: 6, windowSize: 60, aggregateBy: ["ip", "domain"] },
+  rateLimit: { windowLimit: 30, windowSize: 60, aggregateBy: ["ip", "domain"] },
 };

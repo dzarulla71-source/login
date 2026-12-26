@@ -135,6 +135,12 @@ const store = {
 let learned = Object.assign(Object.create(null), store.get("kb",{}));
 let history = store.get("hist",[]);
 try{localStorage.removeItem("cfg")}catch{}
+// opening the site once with #key=… remembers the owner key in this browser
+function takeKey(){
+  const m=location.hash.match(/^#key=([\w-]+)$/); if(!m) return;
+  store.set("owner",m[1]); window.history.replaceState(null,"",location.pathname);
+}
+takeKey(); addEventListener("hashchange",takeKey);
 
 const DEF = /^\s*(что такое|кто такой|кто такая|кто такие|расскажи (про|о|об))\s+/i;
 const STOP = new Set("а и в на о об по у ли же бы мне ты расскажи скажи пожалуйста это такой такая".split(" "));
@@ -416,7 +422,7 @@ async function cloud(q,onText,file){
   const started=Date.now();
   const ticker=setInterval(()=>onText(`думаю… ${Math.round((Date.now()-started)/1000)} с`),1000);
   try{
-    const r=await fetch("ai",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({q,past,file}),signal:AbortSignal.timeout(58000)});
+    const r=await fetch("ai",{method:"POST",headers:{"Content-Type":"application/json","x-owner":store.get("owner","")},body:JSON.stringify({q,past,file}),signal:AbortSignal.timeout(58000)});
     const d=await r.json().catch(()=>({}));
     if(r.ok&&d.a) return {a:d.a};
     return {a:d.error||(r.status===429?"Слишком часто, подожди минуту.":"Облачный мозг не ответил (HTTP "+r.status+")."),failed:true};
@@ -523,9 +529,6 @@ function bubble(m){
 }
 function render(){
   $("wrap").textContent=""; history.forEach(bubble);
-  if(!history.length){
-    bubble({t:"Привет. Я Секрет. Спроси что-нибудь."});
-  }
 }
 function push(m){history.push(m);history=history.slice(-100);store.set("hist",history);return bubble(m)}
 let busy=false;
