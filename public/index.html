@@ -508,7 +508,7 @@ function fill(d,text){
 function bubble(m){
   const d=document.createElement("div"); d.className="m"+(m.me?" me":"");
   fill(d,m.t);
-  if(m.src && !m.src.startsWith("изучил сам")){ // old history still has it
+  if(m.src && !/^(изучил сам|из базы|из выученного)/.test(m.src)){ // internal notes stay hidden, old history too
     const s=document.createElement(m.link?"a":"span"); s.textContent=m.src;
     if(m.link){s.href=m.link;s.target="_blank";s.rel="noopener"}
     const w=document.createElement("small"); w.append(s); d.append(w);
