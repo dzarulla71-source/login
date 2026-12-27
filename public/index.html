@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#1c1b1a">
+<meta name="theme-color" content="#ffffff">
 <title>Секрет — чат-помощник</title>
 <style>
 :root{--bg:#1c1b1a;--card:#272624;--card2:#32302d;--fg:#ece9e3;--mut:#98938a;--line:#3b3935;--acc:#e07a4f}
@@ -56,6 +56,24 @@ input:focus{border-color:var(--mut)}
 dialog{width:min(560px,94vw);border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--fg)}
 #docsList div{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:8px;overflow-wrap:anywhere}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+/* light theme */
+:root{--bg:#f4f6fb;--card:#fff;--card2:#e8ecf7;--fg:#141826;--mut:#6b7286;--line:#dde2ef;--acc:#2f6bff;color-scheme:light}
+body{font-family:system-ui,sans-serif}
+header{background:var(--card);border-bottom:1px solid var(--line);justify-content:flex-start}
+header b,#menu b,#gate b{font-family:system-ui,sans-serif;font-weight:800;letter-spacing:-.02em}
+header b::before,#menu b::before,#gate b::before{content:"";display:inline-block;width:.62em;height:.62em;border-radius:.2em;background:var(--acc);margin-right:9px}
+#menu{background:var(--card)}
+#menu button:hover{background:var(--card2)}
+dialog::backdrop{background:#14182666}
+.wrap{gap:12px}
+.m{align-self:flex-start;max-width:92%;padding:11px 15px;border-radius:20px 20px 20px 6px;background:var(--card);box-shadow:0 1px 3px #1418261a}
+.m.me{max-width:85%;border-radius:20px 20px 6px 20px;background:var(--acc);color:#fff}
+.m pre{border:0;background:#141826;color:#eef1fa}
+.bar{flex-wrap:nowrap;gap:6px;padding:6px;border-radius:999px;box-shadow:0 4px 18px #14182614}
+.bar:focus-within{border-color:var(--acc)}
+.bar #q{order:0;flex:1;padding:8px 6px}
+.bar button{width:42px;height:42px;border:0;border-radius:50%;background:var(--card2);color:var(--fg)}
+.bar #send,.bar #send:hover{background:var(--acc);color:#fff}
 </style>
 </head>
 <body>
