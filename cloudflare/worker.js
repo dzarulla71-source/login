@@ -1,5 +1,5 @@
 // Cloudflare Worker: /ai (answers), /lib (shared library), /config, and a cron that reads Wikipedia.
-const MODEL = "@cf/google/gemma-4-26b-a4b-it";
+const MODEL = "@cf/qwen/qwen3.8-27b"; // sees photos; about 3x slower and 10x pricier than gemma-4-26b-a4b-it
 const DAILY_LIMIT = 100; // answers per day for all guests together; the owner is not counted
 const OWNER_HASH = "42575b130b893c31b882f893dcb3ab140a6da70fa8f433f7b7a1051ba428e889"; // sha-256 of the owner key
 const LIMIT = 20000, PER_RUN = 3;
